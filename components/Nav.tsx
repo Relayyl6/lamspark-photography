@@ -47,7 +47,7 @@ export function Nav() {
 
   return (
     <header
-      className={`fixed top-2.5 sm:top-4 inset-x-2.5 sm:inset-x-6 max-w-7xl mx-auto z-50 rounded-2xl sm:rounded-full border shadow-[0_12px_36px_rgba(20,16,13,0.08)] transition-colors duration-300 ${
+      className={`fixed top-2.5 sm:top-4 inset-x-2.5 sm:inset-x-6 max-w-5xl mx-auto z-50 rounded-2xl sm:rounded-full border shadow-[0_12px_36px_rgba(20,16,13,0.08)] transition-colors duration-300 ${
         mobileMenuOpen
           ? "bg-[#FAF8F5] border-[#E5DDD2]"
           : "bg-[#FAF8F5]/85 backdrop-blur-xl border-white/70"

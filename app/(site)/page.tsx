@@ -10,7 +10,6 @@ import {
   type TrustStatItem,
 } from "@/components/EditorialTestimonialSection";
 import { getLiveSessionTypes } from "@/lib/catalog/live";
-import { PhilosophyGallery } from "@/components/PhilosophyGallery";
 import { LiveCalendarSection } from "@/components/LiveCalendarSection";
 import type { EditorialTestimonial } from "@/lib/testimonials-data";
 import { neon } from "@neondatabase/serverless";
@@ -178,9 +177,6 @@ export default async function HomePage() {
 
         {/* Live Studio Calendar: Free or Booked, At a Glance (Fetched from Neon DB) */}
         <LiveCalendarSection />
-
-        {/* Brand Line & Editorial Philosophy Section */}
-        <PhilosophyGallery initialPhotos={homeData.philosophyPhotos} />
 
         {/* Unboxed Full-Width Curated Collections with Category Filter & Infinite Scroll */}
         <CuratedCollectionsSection

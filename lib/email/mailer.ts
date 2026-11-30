@@ -234,6 +234,20 @@ export async function dispatchBookingEmail(
     const siteUrl = getSiteUrl();
     const bookingUrl = `${siteUrl}/book?ref=${encodeURIComponent(ctx.referenceCode)}`;
 
+    // Only send emails for the 5 key transactional events; suppress everything else
+    const ALLOWED_EVENTS: EmailPipelineEvent[] = [
+      "hold_started",
+      "hold_ended",
+      "cancelled",
+      "rescheduled",
+      "deposit_confirmed",
+      "receipt_issued",
+    ];
+    if (!ALLOWED_EVENTS.includes(event)) {
+      console.log(`[Email Pipeline] Suppressed "${event}" email (not in allowed set).`);
+      return result;
+    }
+
     const rendered = renderBookingEmail(event, ctx, options);
 
     const attachments: SendMailOptions["attachments"] = [];
