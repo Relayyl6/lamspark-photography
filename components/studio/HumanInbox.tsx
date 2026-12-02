@@ -77,9 +77,9 @@ export function HumanInbox() {
     setMounted(true);
   }, []);
 
-  // Channel & Triage filters
+  // Channel & Triage filters (default to "all" so new WhatsApp/IG messages never hide behind Personal filter)
   const [channelFilter, setChannelFilter] = useState<"all" | "whatsapp" | "instagram">("all");
-  const [triageFilter, setTriageFilter] = useState<"all" | "business" | "personal">("business");
+  const [triageFilter, setTriageFilter] = useState<"all" | "business" | "personal">("all");
   const [activeHostOnly, setActiveHostOnly] = useState<boolean>(true);
 
   // Device Link Modal State (Baileys & IG Direct)
@@ -126,33 +126,40 @@ export function HumanInbox() {
   }, [showDeviceModal, showSimModal]);
 
   // Load Inbox and Device Statuses
-  async function loadInbox() {
-    setIsLoading(true);
+  async function loadInbox(silent = false) {
+    if (!silent) setIsLoading(true);
     try {
-      const res = await fetch("/api/admin/inbox");
+      const res = await fetch("/api/admin/inbox", { cache: "no-store" });
       const data = await res.json();
-      if (data.conversations && data.conversations.length > 0) {
+      if (Array.isArray(data.conversations)) {
         setConversations(data.conversations);
-        setSelectedConvId((prev) => prev || data.conversations[0].id);
+        if (data.conversations.length > 0) {
+          setSelectedConvId((prev) => prev || data.conversations[0].id);
+        }
       }
 
-      // Fetch channel statuses
-      const waRes = await fetch("/api/admin/channels/whatsapp");
-      const waJson = await waRes.json();
-      if (waJson.status) setWaStatus(waJson.status);
+      if (!silent) {
+        const waRes = await fetch("/api/admin/channels/whatsapp", { cache: "no-store" });
+        const waJson = await waRes.json();
+        if (waJson.status) setWaStatus(waJson.status);
 
-      const igRes = await fetch("/api/admin/channels/instagram");
-      const igJson = await igRes.json();
-      if (igJson.status) setIgStatus(igJson.status);
+        const igRes = await fetch("/api/admin/channels/instagram", { cache: "no-store" });
+        const igJson = await igRes.json();
+        if (igJson.status) setIgStatus(igJson.status);
+      }
     } catch (err) {
-      console.error("Failed to load inbox:", err);
+      if (!silent) console.error("Failed to load inbox:", err);
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }
 
   useEffect(() => {
     loadInbox();
+    const poll = setInterval(() => {
+      loadInbox(true);
+    }, 5000);
+    return () => clearInterval(poll);
   }, []);
 
   // Poll WhatsApp status if connecting
@@ -539,7 +546,7 @@ export function HumanInbox() {
 
         <button
           type="button"
-          onClick={loadInbox}
+          onClick={() => loadInbox(false)}
           className="inline-flex items-center gap-1 text-xs text-muted hover:text-deep font-body self-end sm:self-auto"
         >
           <RefreshCw className="w-3 h-3" />

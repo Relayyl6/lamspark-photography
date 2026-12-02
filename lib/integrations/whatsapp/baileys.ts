@@ -6,8 +6,11 @@ import { usePostgresAuthState } from "./postgres-auth";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  extractMessageContent,
   fetchLatestBaileysVersion,
+  jidNormalizedUser,
   makeCacheableSignalKeyStore,
+  normalizeMessageContent,
 } from "@whiskeysockets/baileys";
 
 export interface BaileysStatus {
@@ -405,27 +408,76 @@ export async function initWhatsApp(
       }
     });
 
-    // Inbound Messages Upsert Handler
+    // Inbound & Self-Chat Messages Handler (handles @lid, ephemeral, viewOnce, and queued append sync)
     sock.ev.on("messages.upsert", async ({ messages, type }: any) => {
-      if (type !== "notify") return;
+      if (type !== "notify" && type !== "append") return;
 
       const sql = neon(process.env.DATABASE_URL!);
 
       for (const m of messages) {
-        if (!m.message || m.key.fromMe) continue;
+        if (!m.message) continue;
 
-        const remoteJid = m.key.remoteJid;
-        if (!remoteJid || remoteJid.includes("@g.us")) continue;
+        const rawJid = m.key.remoteJid || "";
+        if (
+          !rawJid ||
+          rawJid === "status@broadcast" ||
+          rawJid.endsWith("@g.us") ||
+          rawJid.endsWith("@newsletter") ||
+          rawJid.endsWith("@broadcast")
+        ) {
+          continue;
+        }
 
-        const rawPhone = remoteJid.split("@")[0];
-        const formattedPhone = `+${rawPhone}`;
-        const senderName = m.pushName || formattedPhone;
+        // For queued "append" bursts on reconnect, only ingest recent messages (<= 30 mins old)
+        const msgEpochSec = Number(m.messageTimestamp || 0);
+        if (type === "append" && msgEpochSec > 0) {
+          const ageSec = Math.floor(Date.now() / 1000) - msgEpochSec;
+          if (ageSec > 1800) continue;
+        }
 
-        const isImage = !!m.message?.imageMessage;
+        // Resolve real WhatsApp phone number when Baileys v7 emits an @lid JID
+        let resolvedJid: string = m.key.remoteJidAlt || m.key.senderPn || rawJid;
+        if (resolvedJid.endsWith("@lid")) {
+          const mappedPn = await sock.signalRepository?.lidMapping
+            ?.getPNForLID?.(resolvedJid)
+            .catch(() => null);
+          if (mappedPn) {
+            resolvedJid = mappedPn;
+          } else {
+            const lidNum = resolvedJid.split(":")[0].split("@")[0];
+            const lidRows = await sql
+              .query(`SELECT data FROM whatsapp_auth_session WHERE id = $1 LIMIT 1`, [
+                `lid-mapping-${lidNum}_reverse`,
+              ])
+              .catch(() => []);
+            if (lidRows[0]?.data) {
+              resolvedJid = `${String(lidRows[0].data).replace(/\D/g, "")}@s.whatsapp.net`;
+            }
+          }
+        }
+
+        const normalizedJid = jidNormalizedUser(resolvedJid);
+        const myPhoneDigits = (sock.user?.id || "").split(":")[0].split("@")[0].replace(/\D/g, "");
+        const myLidDigits = (state.creds.me?.lid || "").split(":")[0].split("@")[0].replace(/\D/g, "");
+        const remoteDigits = normalizedJid.split("@")[0].replace(/\D/g, "");
+        const rawDigits = rawJid.split(":")[0].split("@")[0].replace(/\D/g, "");
+
+        const isSelfChat =
+          (Boolean(myPhoneDigits) && (remoteDigits === myPhoneDigits || rawDigits === myPhoneDigits)) ||
+          (Boolean(myLidDigits) && (remoteDigits === myLidDigits || rawDigits === myLidDigits));
+
+        // Unwrap ephemeral, viewOnce, edited, and document caption wrappers
+        const unwrapped =
+          extractMessageContent(m.message) || normalizeMessageContent(m.message) || m.message;
+        const isImage = Boolean(unwrapped?.imageMessage);
         let bodyText =
-          m.message?.conversation ||
-          m.message?.extendedTextMessage?.text ||
-          m.message?.imageMessage?.caption ||
+          unwrapped?.conversation ||
+          unwrapped?.extendedTextMessage?.text ||
+          unwrapped?.imageMessage?.caption ||
+          unwrapped?.videoMessage?.caption ||
+          unwrapped?.documentWithCaptionMessage?.message?.documentMessage?.caption ||
+          unwrapped?.buttonsResponseMessage?.selectedDisplayText ||
+          unwrapped?.listResponseMessage?.title ||
           "";
 
         if (!bodyText.trim() && isImage) {
@@ -434,11 +486,21 @@ export async function initWhatsApp(
 
         if (!bodyText.trim()) continue;
 
+        const cleanBody = bodyText.trim();
+        const formattedPhone = `+${remoteDigits || rawDigits}`;
+        const senderName = isSelfChat ? "Self Test (Studio Line)" : m.pushName || formattedPhone;
+        const hostPhone = myPhoneDigits ? `+${myPhoneDigits}` : "+2348130847299";
+
         try {
           const client = await sql.query(
             `SELECT id, name, whatsapp_e164 FROM client WHERE whatsapp_e164 = $1 LIMIT 1`,
             [formattedPhone]
           );
+
+          // If this is an outbound message sent from the phone to a random personal contact (no existing studio thread), ignore it
+          if (m.key.fromMe && !isSelfChat && client.length === 0) {
+            continue;
+          }
 
           let clientId: string;
           if (client.length > 0) {
@@ -455,15 +517,14 @@ export async function initWhatsApp(
             clientId = newClient[0].id;
           }
 
-          const userJid = sock.user?.id || "";
-          const hostPhone = userJid
-            ? `+${userJid.split(":")[0] || userJid.split("@")[0]}`
-            : "+2348130847299";
-
           const conv = await sql.query(
             `SELECT id, state FROM conversation WHERE client_id = $1 AND channel = 'whatsapp' AND (host_account = $2 OR account_phone = $2 OR host_account IS NULL) LIMIT 1`,
             [clientId, hostPhone]
           );
+
+          if (m.key.fromMe && !isSelfChat && conv.length === 0) {
+            continue;
+          }
 
           let convId: string;
           if (conv.length > 0) {
@@ -484,36 +545,59 @@ export async function initWhatsApp(
             convId = newConv[0].id;
           }
 
+          // Deduplicate rapid retries / phone-echoes of messages just written
+          const dupe = await sql.query(
+            `SELECT id FROM message WHERE conversation_id = $1 AND body = $2 AND created_at > NOW() - INTERVAL '2 minutes' LIMIT 1`,
+            [convId, cleanBody]
+          );
+          if (dupe.length > 0) continue;
+
+          const direction = m.key.fromMe && !isSelfChat ? "outbound" : "inbound";
           let label = isImage ? "deposit_submission" : "session_inquiry";
           let draft = isImage ? "Inspect bank transfer screenshot in Studio Deposit Queue" : "";
           let category = "business";
           let isBusiness = true;
 
-          try {
-            const triage = await classifyInboundMessageWithMultiAI(bodyText.trim());
-            if (triage) {
-              label = triage.label;
-              draft = triage.suggestedAction || "";
-              category = triage.category;
-              isBusiness = triage.isBusiness;
+          if (direction === "inbound") {
+            try {
+              const triage = await classifyInboundMessageWithMultiAI(cleanBody);
+              if (triage) {
+                label = triage.label;
+                draft = triage.suggestedAction || "";
+                category = triage.category;
+                isBusiness = triage.isBusiness;
+              }
+            } catch {
+              label = isImage ? "deposit_submission" : "session_inquiry";
             }
-          } catch {
-            label = isImage ? "deposit_submission" : "session_inquiry";
           }
 
           await sql.query(
             `INSERT INTO message (
               id, conversation_id, direction, body, status, ai_label, ai_draft, category, is_business, created_at, updated_at
             ) VALUES (
-              gen_random_uuid(), $1, 'inbound', $2, 'delivered', $3, $4, $5, $6, NOW(), NOW()
+              gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW()
             )`,
-            [convId, bodyText.trim(), label, draft, category, isBusiness]
+            [
+              convId,
+              direction,
+              cleanBody,
+              direction === "outbound" ? "sent" : "delivered",
+              label,
+              draft,
+              category,
+              isBusiness,
+            ]
           );
 
           await sql.query(
-            `UPDATE conversation SET last_inbound_at = NOW(), updated_at = NOW() WHERE id = $1`,
-            [convId]
+            `UPDATE conversation SET last_inbound_at = CASE WHEN $2 = 'inbound' THEN NOW() ELSE last_inbound_at END, updated_at = NOW() WHERE id = $1`,
+            [convId, direction]
           );
+
+          setStatusUpdate({
+            statusDetail: `Last ${direction}: ${senderName} ("${cleanBody.slice(0, 28)}${cleanBody.length > 28 ? "…" : ""}")`,
+          });
         } catch (dbErr) {
           console.error("[Baileys Inbound DB Ingest Error]", dbErr);
         }
