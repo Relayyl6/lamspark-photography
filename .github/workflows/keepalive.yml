@@ -2,21 +2,25 @@ name: Render Keepalive Heartbeat
 
 on:
   schedule:
-    # Run every 10 minutes to prevent Render free instance spin-down
-    - cron: '*/10 * * * *'
+    # Offset from :00/:10/:30 GitHub Actions spikes so queue delays stay low
+    - cron: '7,17,27,37,47,57 * * * *'
   workflow_dispatch:
 
 jobs:
   keepalive:
     runs-on: ubuntu-latest
     steps:
-      - name: Send GET Heartbeat to Render
+      - name: Send Heartbeat to Render Worker
         run: |
           echo "Pinging LamSparks Render keepalive endpoint at $(date -u)..."
-          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "https://lamspark-photography.onrender.com/api/keepalive")
+          HTTP_STATUS=$(curl -sS -o /tmp/keepalive.json -w "%{http_code}" \
+            --retry 3 --retry-delay 10 --retry-all-errors --max-time 60 \
+            "https://lamspark-photography.onrender.com/api/keepalive" || echo "000")
           echo "Response HTTP Status: $HTTP_STATUS"
+          cat /tmp/keepalive.json || true
+          echo ""
           if [ "$HTTP_STATUS" -ne 200 ]; then
-            echo "Warning: Received non-200 status code: $HTTP_STATUS"
-          else
-            echo "Success: Render instance is awake and responsive."
+            echo "Render keepalive returned non-200 status: $HTTP_STATUS"
+            exit 1
           fi
+          echo "Success: Render worker is awake and responsive."
