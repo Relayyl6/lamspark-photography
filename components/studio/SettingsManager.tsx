@@ -25,6 +25,7 @@ import {
   ChevronUp,
   Sparkles,
 } from "lucide-react";
+import { WhatsAppStatusStrip, type WhatsAppClientStatus } from "./WhatsAppStatusStrip";
 
 interface SettingsData {
   bankDetails: {
@@ -48,17 +49,7 @@ interface SettingsData {
   };
 }
 
-interface BaileysStatus {
-  state: "disconnected" | "connecting" | "qr_ready" | "connected";
-  qrCodeDataUrl: string | null;
-  pairingCode: string | null;
-  user: {
-    id: string;
-    name?: string;
-    phone?: string;
-  } | null;
-  error?: string | null;
-}
+type BaileysStatus = WhatsAppClientStatus;
 
 interface InstagramStatus {
   connected: boolean;
@@ -141,7 +132,7 @@ export function SettingsManager() {
     if (waStatus.state === "qr_ready" || waStatus.state === "connecting") {
       const interval = setInterval(async () => {
         try {
-          const res = await fetch("/api/admin/channels/whatsapp");
+          const res = await fetch("/api/admin/channels/whatsapp", { cache: "no-store" });
           const json = await res.json();
           if (json.status) {
             setWaStatus(json.status);
@@ -150,7 +141,7 @@ export function SettingsManager() {
             }
           }
         } catch {}
-      }, 3000);
+      }, 2000);
       return () => clearInterval(interval);
     }
   }, [waStatus.state]);
@@ -169,6 +160,14 @@ export function SettingsManager() {
   // --- Baileys Actions ---
   async function handleStartWhatsApp() {
     setWaLoading(true);
+    setWaStatus((prev) => ({
+      ...prev,
+      state: "connecting",
+      error: null,
+      statusTone: "info",
+      statusMessage: "Contacting Render WhatsApp worker...",
+      statusDetail: "Opening encrypted socket & generating fresh QR code.",
+    }));
     try {
       const res = await fetch("/api/admin/channels/whatsapp", {
         method: "POST",
@@ -176,9 +175,27 @@ export function SettingsManager() {
         body: JSON.stringify({ action: "start" }),
       });
       const json = await res.json();
-      if (json.status) setWaStatus(json.status);
-    } catch (err) {
-      console.error(err);
+      if (json.status) {
+        setWaStatus(json.status);
+      } else if (!res.ok) {
+        setWaStatus((prev) => ({
+          ...prev,
+          state: "disconnected",
+          error: json.error || `HTTP ${res.status}`,
+          statusTone: "error",
+          statusMessage: "Failed to start QR session",
+          statusDetail: json.error || `Server responded with HTTP ${res.status}`,
+        }));
+      }
+    } catch (err: any) {
+      setWaStatus((prev) => ({
+        ...prev,
+        state: "disconnected",
+        error: err?.message || "Network error",
+        statusTone: "error",
+        statusMessage: "Network error contacting worker",
+        statusDetail: err?.message || "Check connection and try again.",
+      }));
     } finally {
       setWaLoading(false);
     }
@@ -186,6 +203,14 @@ export function SettingsManager() {
 
   async function handlePairWhatsApp() {
     setWaLoading(true);
+    setWaStatus((prev) => ({
+      ...prev,
+      state: "connecting",
+      error: null,
+      statusTone: "info",
+      statusMessage: "Requesting pairing code from WhatsApp...",
+      statusDetail: `Preparing 8-character code for ${pairPhone || "studio line"}.`,
+    }));
     try {
       const res = await fetch("/api/admin/channels/whatsapp", {
         method: "POST",
@@ -193,9 +218,27 @@ export function SettingsManager() {
         body: JSON.stringify({ action: "pair", phoneNumber: pairPhone }),
       });
       const json = await res.json();
-      if (json.status) setWaStatus(json.status);
-    } catch (err) {
-      console.error(err);
+      if (json.status) {
+        setWaStatus(json.status);
+      } else if (!res.ok) {
+        setWaStatus((prev) => ({
+          ...prev,
+          state: "disconnected",
+          error: json.error || `HTTP ${res.status}`,
+          statusTone: "error",
+          statusMessage: "Failed to request pairing code",
+          statusDetail: json.error || `Server responded with HTTP ${res.status}`,
+        }));
+      }
+    } catch (err: any) {
+      setWaStatus((prev) => ({
+        ...prev,
+        state: "disconnected",
+        error: err?.message || "Network error",
+        statusTone: "error",
+        statusMessage: "Network error requesting code",
+        statusDetail: err?.message || "Check connection and try again.",
+      }));
     } finally {
       setWaLoading(false);
     }
@@ -206,17 +249,23 @@ export function SettingsManager() {
 
     setWaLoading(true);
     try {
-      await fetch("/api/admin/channels/whatsapp", {
+      const res = await fetch("/api/admin/channels/whatsapp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "disconnect" }),
       });
-      setWaStatus({
-        state: "disconnected",
-        qrCodeDataUrl: null,
-        pairingCode: null,
-        user: null,
-      });
+      const json = await res.json().catch(() => ({}));
+      setWaStatus(
+        json.status || {
+          state: "disconnected",
+          qrCodeDataUrl: null,
+          pairingCode: null,
+          user: null,
+          statusTone: "info",
+          statusMessage: "Device unlinked",
+          statusDetail: "Session cleared cleanly from Render & Neon.",
+        }
+      );
     } catch (err) {
       console.error(err);
     } finally {
@@ -517,6 +566,8 @@ export function SettingsManager() {
             )}
           </div>
         )}
+
+        <WhatsAppStatusStrip status={waStatus} loading={waLoading} />
       </div>
 
       {/* 2. INSTAGRAM DIRECT MESSAGING (FREE DIRECT CLIENT) */}

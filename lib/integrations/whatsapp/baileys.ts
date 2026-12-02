@@ -1,13 +1,13 @@
-import path from "path";
-import fs from "fs";
 import QRCode from "qrcode";
 import pino from "pino";
 import { neon } from "@neondatabase/serverless";
-import { triageInboundMessage, classifyInboundMessageWithMultiAI } from "@/lib/ai/service";
+import { classifyInboundMessageWithMultiAI } from "@/lib/ai/service";
 import { usePostgresAuthState } from "./postgres-auth";
 import makeWASocket, {
+  Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  makeCacheableSignalKeyStore,
 } from "@whiskeysockets/baileys";
 
 export interface BaileysStatus {
@@ -21,12 +21,17 @@ export interface BaileysStatus {
   } | null;
   lastConnectedAt?: string;
   error?: string | null;
+  statusMessage?: string | null;
+  statusDetail?: string | null;
+  statusTone?: "info" | "success" | "warning" | "error";
+  workerHost?: string;
 }
 
 interface BaileysGlobal {
   sock: any;
   status: BaileysStatus;
   isInitializing: boolean;
+  reconnectTimer: NodeJS.Timeout | null;
 }
 
 const g = globalThis as unknown as { __lamsparks_baileys?: BaileysGlobal };
@@ -39,16 +44,19 @@ if (!g.__lamsparks_baileys) {
       qrCodeDataUrl: null,
       pairingCode: null,
       user: null,
+      error: null,
+      statusMessage: "Device unlinked",
+      statusDetail: "Click Start WhatsApp Link or Pair with Phone Number.",
+      statusTone: "info",
     },
     isInitializing: false,
+    reconnectTimer: null,
   };
 }
 
-// 13.5-minute self-ping keepalive timer to prevent Render free instance inactivity spin-down
 let keepAliveTimer: NodeJS.Timeout | null = null;
 
 function startKeepAlive() {
-  // Vercel serverless instances freeze between requests; self-ping timers only apply to persistent containers (Render)
   if (process.env.VERCEL || keepAliveTimer) return;
   const targetUrl =
     process.env.RENDER_EXTERNAL_URL ||
@@ -59,11 +67,21 @@ function startKeepAlive() {
     try {
       const pingUrl = `${targetUrl}/api/keepalive`;
       await fetch(pingUrl, { method: "GET" });
-      console.log(`[Render Keep-Alive] Self-pinged ${pingUrl} at ${new Date().toISOString()}`);
     } catch (err) {
       console.warn("[Render Keep-Alive] Self-ping error:", err);
     }
   }, 13.5 * 60 * 1000);
+}
+
+function setStatusUpdate(
+  patch: Partial<BaileysStatus>
+) {
+  const ref = g.__lamsparks_baileys!;
+  ref.status = {
+    ...ref.status,
+    ...patch,
+    workerHost: process.env.VERCEL ? "vercel" : process.env.RENDER ? "render" : "node",
+  };
 }
 
 export function getWhatsAppStatus(): BaileysStatus {
@@ -71,8 +89,7 @@ export function getWhatsAppStatus(): BaileysStatus {
 }
 
 /**
- * Checks Neon Postgres auth creds when running on cold serverless instances (e.g. Vercel)
- * so linked WhatsApp devices stay recognized and automatically resume if needed.
+ * Checks Neon Postgres auth creds on boot (Render / local Node) and resumes registered sessions.
  */
 export async function getWhatsAppStatusAsync(): Promise<BaileysStatus> {
   const stateRef = g.__lamsparks_baileys!;
@@ -82,36 +99,31 @@ export async function getWhatsAppStatusAsync(): Promise<BaileysStatus> {
 
   try {
     const sql = neon(process.env.DATABASE_URL!);
-    const rows = await sql.query(
-      `SELECT data, updated_at FROM whatsapp_auth_session WHERE id = 'creds' LIMIT 1`
-    ).catch(() => []);
+    const rows = await sql
+      .query(`SELECT data, updated_at FROM whatsapp_auth_session WHERE id = 'creds' LIMIT 1`)
+      .catch(() => []);
 
     const creds = rows[0]?.data;
     if (creds?.registered && creds?.me?.id) {
-      const userJid = String(creds.me.id);
-      const cleanUserPhone = userJid.split(":")[0] || userJid.split("@")[0];
-      // Only persistent non-Vercel host (Render) holds the live Baileys WebSocket to avoid multi-device 440 conflicts
       if (!process.env.VERCEL) {
-        initWhatsApp().catch(() => {});
+        initWhatsApp({ isReconnect: true }).catch(() => {});
+        return {
+          ...stateRef.status,
+          state: "connecting",
+          statusTone: "info",
+          statusMessage: "Resuming saved WhatsApp session...",
+          statusDetail: "Reconnecting to WhatsApp Multi-Device socket.",
+        };
       }
-      return {
-        state: "connected",
-        qrCodeDataUrl: null,
-        pairingCode: null,
-        user: {
-          id: userJid,
-          name: creds.me.name || "LamSparks Studio Line",
-          phone: `+${cleanUserPhone}`,
-        },
-        lastConnectedAt: rows[0]?.updated_at ? new Date(rows[0].updated_at).toISOString() : undefined,
-      };
     }
   } catch {}
 
   return stateRef.status;
 }
 
-export async function initWhatsApp(options: { phoneNumber?: string; forceRefresh?: boolean } = {}): Promise<BaileysStatus> {
+export async function initWhatsApp(
+  options: { phoneNumber?: string; forceRefresh?: boolean; isReconnect?: boolean } = {}
+): Promise<BaileysStatus> {
   const stateRef = g.__lamsparks_baileys!;
 
   if (stateRef.status.state === "connected" && stateRef.sock && !options.forceRefresh) {
@@ -122,119 +134,273 @@ export async function initWhatsApp(options: { phoneNumber?: string; forceRefresh
     return stateRef.status;
   }
 
+  if (stateRef.reconnectTimer) {
+    clearTimeout(stateRef.reconnectTimer);
+    stateRef.reconnectTimer = null;
+  }
+
   if (options.forceRefresh && stateRef.sock) {
     try {
+      stateRef.sock.ev?.removeAllListeners?.("connection.update");
       stateRef.sock.end(undefined);
     } catch {}
     stateRef.sock = null;
   }
 
   stateRef.isInitializing = true;
-  stateRef.status.state = "connecting";
-  stateRef.status.error = null;
+  setStatusUpdate({
+    state: "connecting",
+    error: null,
+    qrCodeDataUrl: options.forceRefresh ? null : stateRef.status.qrCodeDataUrl,
+    pairingCode: options.forceRefresh ? null : stateRef.status.pairingCode,
+    statusTone: "info",
+    statusMessage: options.isReconnect
+      ? "Reconnecting encrypted socket..."
+      : "Connecting to WhatsApp servers...",
+    statusDetail: options.phoneNumber
+      ? "Negotiating Noise handshake for pairing code."
+      : "Preparing fresh QR handshake with WhatsApp Web.",
+  });
 
-  // Activate server keep-alive
   startKeepAlive();
 
   try {
-    // Authenticate with Neon PostgreSQL (No persistent disk required)
-    const { state, saveCreds, clearAuth } = await usePostgresAuthState();
-    const { version } = await fetchLatestBaileysVersion();
+    let authBundle = await usePostgresAuthState();
 
+    // If user clicked Start/Pair fresh and stored creds are only half-paired (registered: false + me set),
+    // wipe them so Baileys performs fresh registration instead of failing login on broken creds.me.
+    if (
+      options.forceRefresh &&
+      !authBundle.state.creds.registered &&
+      authBundle.state.creds.me
+    ) {
+      await authBundle.clearAuth();
+      authBundle = await usePostgresAuthState();
+    }
+
+    const { state, saveCreds, flushCreds, clearAuth } = authBundle;
+    const { version } = await fetchLatestBaileysVersion();
     const logger = pino({ level: "silent" });
 
     const sock = makeWASocket({
       version,
       logger,
       printQRInTerminal: false,
-      auth: state,
-      browser: ["LamSparks Studio OS", "Chrome", "1.0.0"],
+      auth: {
+        creds: state.creds,
+        keys: makeCacheableSignalKeyStore(state.keys, logger),
+      },
+      browser: Browsers.ubuntu("Chrome"),
       syncFullHistory: false,
+      markOnlineOnConnect: false,
+      connectTimeoutMs: 30000,
     });
 
     stateRef.sock = sock;
 
-    // Pairing code mode for phone number e.g. +234 813 084 7299
-    if (options.phoneNumber && !state.creds.registered) {
-      const cleanPhone = options.phoneNumber.replace(/[^0-9]/g, "");
-      setTimeout(async () => {
-        try {
-          const code = await sock.requestPairingCode(cleanPhone);
-          stateRef.status.pairingCode = code;
-          stateRef.status.state = "qr_ready";
-          console.log(`[Baileys Pairing Code generated]: ${code}`);
-        } catch (pairErr: any) {
-          console.error("[Baileys Pairing Code Error]:", pairErr);
-          stateRef.status.error = pairErr.message;
-        }
-      }, 1000);
-    }
+    let pairingRequested = false;
+    let firstPromptResolve: (() => void) | null = null;
+    const firstPromptPromise = new Promise<void>((resolve) => {
+      firstPromptResolve = resolve;
+    });
+    const finishFirstPromptWait = () => {
+      if (firstPromptResolve) {
+        firstPromptResolve();
+        firstPromptResolve = null;
+      }
+    };
 
-    // Credentials update handler
-    sock.ev.on("creds.update", saveCreds);
+    // Persist credentials synchronously-in-order whenever updated
+    sock.ev.on("creds.update", async (update: any) => {
+      await saveCreds(update);
+    });
 
-    // Connection update handler
+    // Connection lifecycle handler
     sock.ev.on("connection.update", async (update: any) => {
-      const { connection, lastDisconnect, qr } = update;
+      const { connection, lastDisconnect, qr, isNewLogin } = update;
+
+      if (isNewLogin) {
+        setStatusUpdate({
+          state: "connecting",
+          qrCodeDataUrl: null,
+          pairingCode: null,
+          statusTone: "info",
+          statusMessage: "Phone verified! Completing setup...",
+          statusDetail: "Syncing Signal keys and restarting stream (step 2/2).",
+        });
+      }
 
       if (qr) {
-        try {
-          const qrDataUrl = await QRCode.toDataURL(qr, {
-            margin: 2,
-            width: 320,
-            color: { dark: "#1E1A17", light: "#FAF8F5" },
-          });
-          stateRef.status.qrCodeDataUrl = qrDataUrl;
-          stateRef.status.state = "qr_ready";
-        } catch (qrErr) {
-          console.error("[QR Code Generation Error]", qrErr);
+        if (options.phoneNumber && !state.creds.registered) {
+          // Canonical moment for Pairing Code: socket has completed validateConnection() & pair-device init
+          if (!pairingRequested) {
+            pairingRequested = true;
+            try {
+              const cleanPhone = options.phoneNumber.replace(/[^0-9]/g, "");
+              const code = await sock.requestPairingCode(cleanPhone);
+              setStatusUpdate({
+                state: "qr_ready",
+                pairingCode: code,
+                qrCodeDataUrl: null,
+                error: null,
+                statusTone: "info",
+                statusMessage: "Pairing code ready — enter on phone",
+                statusDetail: "Open WhatsApp → Linked Devices → Link with phone number.",
+              });
+            } catch (pairErr: any) {
+              setStatusUpdate({
+                state: "disconnected",
+                pairingCode: null,
+                error: pairErr?.message || "Failed to generate pairing code",
+                statusTone: "error",
+                statusMessage: "Pairing code request failed",
+                statusDetail: pairErr?.message || "Verify number format with country code (e.g. 234...).",
+              });
+            } finally {
+              finishFirstPromptWait();
+            }
+          }
+        } else {
+          try {
+            const qrDataUrl = await QRCode.toDataURL(qr, {
+              margin: 2,
+              width: 320,
+              color: { dark: "#1E1A17", light: "#FAF8F5" },
+            });
+            setStatusUpdate({
+              state: "qr_ready",
+              qrCodeDataUrl: qrDataUrl,
+              pairingCode: null,
+              error: null,
+              statusTone: "info",
+              statusMessage: "QR code active — scan now",
+              statusDetail: "Open WhatsApp → Linked Devices → Link a Device.",
+            });
+          } catch (qrErr: any) {
+            setStatusUpdate({
+              error: qrErr?.message || "Failed to render QR code",
+              statusTone: "error",
+              statusMessage: "QR render failed",
+              statusDetail: qrErr?.message || "Retry generating QR code.",
+            });
+          } finally {
+            finishFirstPromptWait();
+          }
         }
       }
 
       if (connection === "close") {
-        const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
-        const loggedOut = statusCode === DisconnectReason?.loggedOut;
-        const isUnauthorized = statusCode === 401 || statusCode === 405 || statusCode === 428;
-        const isFatalUnregistered = !state.creds.registered && (isUnauthorized || loggedOut || (lastDisconnect?.error as any)?.message?.includes("Connection Failure"));
+        const errObj = lastDisconnect?.error as any;
+        const statusCode: number | undefined = errObj?.output?.statusCode;
+        const errMessage: string = errObj?.message || "Connection closed";
 
-        console.warn(`[Baileys Connection Closed] statusCode: ${statusCode}, loggedOut: ${loggedOut}`, lastDisconnect?.error);
+        const isRestartRequired =
+          statusCode === DisconnectReason.restartRequired || statusCode === 515;
+        const isLoggedOut =
+          statusCode === DisconnectReason.loggedOut ||
+          statusCode === 401 ||
+          statusCode === 403;
+        const isReplaced = statusCode === DisconnectReason.connectionReplaced || statusCode === 440;
+        const isHalfPaired = Boolean(state.creds.me && !state.creds.registered);
+
+        console.warn(
+          `[Baileys Connection Closed] statusCode=${statusCode}, registered=${Boolean(
+            state.creds.registered
+          )}, halfPaired=${isHalfPaired}, msg=${errMessage}`
+        );
 
         stateRef.sock = null;
         stateRef.isInitializing = false;
+        finishFirstPromptWait();
 
-        if (loggedOut || isFatalUnregistered) {
-          stateRef.status.state = "disconnected";
-          stateRef.status.qrCodeDataUrl = null;
-          stateRef.status.pairingCode = null;
-          stateRef.status.user = null;
+        // Always flush pending creds writes before evaluating reconnect
+        await flushCreds().catch(() => {});
+
+        if (isRestartRequired) {
+          // Mandatory second socket login immediately after QR/pairing scan (creds.registered is still false here!)
+          setStatusUpdate({
+            state: "connecting",
+            qrCodeDataUrl: null,
+            pairingCode: null,
+            error: null,
+            statusTone: "info",
+            statusMessage: "Handshake accepted (step 2/2)...",
+            statusDetail: "Reconnecting socket to finalize device link & upload keys.",
+          });
+          stateRef.reconnectTimer = setTimeout(() => {
+            initWhatsApp({ isReconnect: true }).catch(() => {});
+          }, 400);
+        } else if (isLoggedOut) {
           await clearAuth().catch(() => {});
-        } else if (state.creds.registered) {
-          // Auto-reconnect only if device is already registered/linked
-          stateRef.status.state = "connecting";
-          setTimeout(() => initWhatsApp(), 5000);
+          setStatusUpdate({
+            state: "disconnected",
+            qrCodeDataUrl: null,
+            pairingCode: null,
+            user: null,
+            error: `WhatsApp rejected or logged out session (${statusCode}).`,
+            statusTone: "error",
+            statusMessage: "Device session logged out",
+            statusDetail: "Cleared old session. Click Start Link to pair again.",
+          });
+        } else if (isReplaced) {
+          setStatusUpdate({
+            state: "disconnected",
+            qrCodeDataUrl: null,
+            pairingCode: null,
+            error: "Session replaced by another active connection (440).",
+            statusTone: "warning",
+            statusMessage: "Replaced by another session (440)",
+            statusDetail: "Another host opened this WhatsApp link. Re-link if needed.",
+          });
+        } else if (state.creds.registered || isHalfPaired) {
+          setStatusUpdate({
+            state: "connecting",
+            error: null,
+            statusTone: "warning",
+            statusMessage: `Connection interrupted (${statusCode || "network"})`,
+            statusDetail: "Retrying encrypted WhatsApp connection in 3s...",
+          });
+          stateRef.reconnectTimer = setTimeout(() => {
+            initWhatsApp({ isReconnect: true }).catch(() => {});
+          }, 3000);
         } else {
-          // Device not linked yet: keep QR code so user can scan it
-          if (stateRef.status.qrCodeDataUrl || stateRef.status.pairingCode) {
-            stateRef.status.state = "qr_ready";
-          } else {
-            stateRef.status.state = "disconnected";
-          }
+          await clearAuth().catch(() => {});
+          setStatusUpdate({
+            state: "disconnected",
+            qrCodeDataUrl: null,
+            pairingCode: null,
+            user: null,
+            error: `${errMessage}${statusCode ? ` (code ${statusCode})` : ""}`,
+            statusTone: "error",
+            statusMessage: `Link failed (${statusCode || "timeout"})`,
+            statusDetail: `${errMessage}. Click Refresh / Get Code to retry.`,
+          });
         }
       } else if (connection === "open") {
         console.log("[Baileys Connected to WhatsApp Web successfully!]");
-        stateRef.status.state = "connected";
-        stateRef.status.qrCodeDataUrl = null;
-        stateRef.status.pairingCode = null;
-        stateRef.status.lastConnectedAt = new Date().toISOString();
-
         const userJid = sock.user?.id || "";
         const cleanUserPhone = userJid.split(":")[0] || userJid.split("@")[0];
-        stateRef.status.user = {
-          id: userJid,
-          name: sock.user?.name || "LamSparks Studio Line",
-          phone: `+${cleanUserPhone}`,
-        };
+
+        // Guarantee registered flag is committed to Neon
+        await saveCreds({ registered: true }).catch(() => {});
+
+        setStatusUpdate({
+          state: "connected",
+          qrCodeDataUrl: null,
+          pairingCode: null,
+          error: null,
+          lastConnectedAt: new Date().toISOString(),
+          user: {
+            id: userJid,
+            name: sock.user?.name || "LamSparks Studio Line",
+            phone: cleanUserPhone ? `+${cleanUserPhone}` : undefined,
+          },
+          statusTone: "success",
+          statusMessage: "WhatsApp linked & active",
+          statusDetail: `Connected as +${cleanUserPhone || "Studio Line"} · Ready to send & receive.`,
+        });
         stateRef.isInitializing = false;
+        finishFirstPromptWait();
         startOutboundQueueWorker();
       }
     });
@@ -246,10 +412,10 @@ export async function initWhatsApp(options: { phoneNumber?: string; forceRefresh
       const sql = neon(process.env.DATABASE_URL!);
 
       for (const m of messages) {
-        if (!m.message || m.key.fromMe) continue; // Ignore outbound or empty messages
+        if (!m.message || m.key.fromMe) continue;
 
         const remoteJid = m.key.remoteJid;
-        if (!remoteJid || remoteJid.includes("@g.us")) continue; // Ignore groups for studio inbox
+        if (!remoteJid || remoteJid.includes("@g.us")) continue;
 
         const rawPhone = remoteJid.split("@")[0];
         const formattedPhone = `+${rawPhone}`;
@@ -269,8 +435,7 @@ export async function initWhatsApp(options: { phoneNumber?: string; forceRefresh
         if (!bodyText.trim()) continue;
 
         try {
-          // 1. Find or create client in Neon DB
-          let client = await sql.query(
+          const client = await sql.query(
             `SELECT id, name, whatsapp_e164 FROM client WHERE whatsapp_e164 = $1 LIMIT 1`,
             [formattedPhone]
           );
@@ -290,11 +455,12 @@ export async function initWhatsApp(options: { phoneNumber?: string; forceRefresh
             clientId = newClient[0].id;
           }
 
-          // 2. Find or create conversation scoped to host_account / account_phone
           const userJid = sock.user?.id || "";
-          const hostPhone = userJid ? `+${userJid.split(":")[0] || userJid.split("@")[0]}` : "+2348130847299";
+          const hostPhone = userJid
+            ? `+${userJid.split(":")[0] || userJid.split("@")[0]}`
+            : "+2348130847299";
 
-          let conv = await sql.query(
+          const conv = await sql.query(
             `SELECT id, state FROM conversation WHERE client_id = $1 AND channel = 'whatsapp' AND (host_account = $2 OR account_phone = $2 OR host_account IS NULL) LIMIT 1`,
             [clientId, hostPhone]
           );
@@ -318,7 +484,6 @@ export async function initWhatsApp(options: { phoneNumber?: string; forceRefresh
             convId = newConv[0].id;
           }
 
-          // 3. AI Triage & Business vs. Personal Classifier
           let label = isImage ? "deposit_submission" : "session_inquiry";
           let draft = isImage ? "Inspect bank transfer screenshot in Studio Deposit Queue" : "";
           let category = "business";
@@ -336,7 +501,6 @@ export async function initWhatsApp(options: { phoneNumber?: string; forceRefresh
             label = isImage ? "deposit_submission" : "session_inquiry";
           }
 
-          // 4. Insert message with category & business classification
           await sql.query(
             `INSERT INTO message (
               id, conversation_id, direction, body, status, ai_label, ai_draft, category, is_business, created_at, updated_at
@@ -346,31 +510,40 @@ export async function initWhatsApp(options: { phoneNumber?: string; forceRefresh
             [convId, bodyText.trim(), label, draft, category, isBusiness]
           );
 
-          // 5. Update conversation timestamp
           await sql.query(
             `UPDATE conversation SET last_inbound_at = NOW(), updated_at = NOW() WHERE id = $1`,
             [convId]
           );
-
-          console.log(`[Baileys Inbound Saved]: ${senderName} (${formattedPhone}) [${category.toUpperCase()}]: "${bodyText.slice(0, 40)}..."`);
         } catch (dbErr) {
           console.error("[Baileys Inbound DB Ingest Error]", dbErr);
         }
       }
     });
 
+    // Wait up to 12 seconds for the QR or Pairing Code (or immediate open) before replying to HTTP caller
+    if (!options.isReconnect) {
+      await Promise.race([
+        firstPromptPromise,
+        new Promise<void>((resolve) => setTimeout(resolve, 12000)),
+      ]);
+    }
+
     stateRef.isInitializing = false;
     return stateRef.status;
   } catch (err: any) {
     stateRef.isInitializing = false;
-    stateRef.status.state = "disconnected";
-    stateRef.status.error = err.message;
+    setStatusUpdate({
+      state: "disconnected",
+      error: err?.message || "Failed to initialize WhatsApp Web",
+      statusTone: "error",
+      statusMessage: "Initialization error",
+      statusDetail: err?.message || "Could not connect to WhatsApp WebSocket.",
+    });
     console.error("[Baileys Initialization Error]", err);
     return stateRef.status;
   }
 }
 
-// Background worker on persistent host (Render) that dispatches messages queued from Vercel Inbox
 let outboundQueueTimer: NodeJS.Timeout | null = null;
 let isDrainingOutboundQueue = false;
 
@@ -406,7 +579,6 @@ function startOutboundQueueWorker() {
             `UPDATE message SET status = 'sent', updated_at = NOW() WHERE id = $1`,
             [row.id]
           );
-          console.log(`[Baileys Queue Worker] Dispatched queued message ${row.id} to ${row.whatsapp_e164}`);
         } catch (sendErr) {
           console.error(`[Baileys Queue Worker] Failed sending message ${row.id}:`, sendErr);
         }
@@ -422,13 +594,12 @@ function startOutboundQueueWorker() {
 export async function sendWhatsAppMessage(recipientPhone: string, text: string): Promise<boolean> {
   const stateRef = g.__lamsparks_baileys!;
 
-  // On Vercel serverless, avoid opening a competing WebSocket; caller queues via Neon for Render worker
   if (!stateRef.sock || stateRef.status.state !== "connected") {
     if (!process.env.VERCEL) {
       try {
         const { state } = await usePostgresAuthState();
         if (state.creds?.registered) {
-          await initWhatsApp();
+          await initWhatsApp({ isReconnect: true });
           for (let i = 0; i < 15; i++) {
             if (stateRef.sock && stateRef.status.state === "connected") break;
             await new Promise((r) => setTimeout(r, 300));
@@ -451,21 +622,34 @@ export async function sendWhatsAppMessage(recipientPhone: string, text: string):
 
 export async function disconnectWhatsApp(): Promise<boolean> {
   const stateRef = g.__lamsparks_baileys!;
+  if (stateRef.reconnectTimer) {
+    clearTimeout(stateRef.reconnectTimer);
+    stateRef.reconnectTimer = null;
+  }
+
   try {
     if (stateRef.sock) {
       await stateRef.sock.logout();
     }
   } catch {}
 
+  try {
+    stateRef.sock?.end?.(undefined);
+  } catch {}
+
   stateRef.sock = null;
-  stateRef.status = {
+  stateRef.isInitializing = false;
+  setStatusUpdate({
     state: "disconnected",
     qrCodeDataUrl: null,
     pairingCode: null,
     user: null,
-  };
+    error: null,
+    statusTone: "info",
+    statusMessage: "Device unlinked",
+    statusDetail: "Session cleared cleanly. Chat history preserved in Neon.",
+  });
 
-  // Clear Neon DB auth session records so next scan starts completely fresh
   try {
     const { clearAuth } = await usePostgresAuthState();
     await clearAuth();
