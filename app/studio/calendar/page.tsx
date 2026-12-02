@@ -9,43 +9,40 @@ export default function CalendarPage() {
   const [activeTab, setActiveTab] = useState<"studio" | "social">("studio");
 
   return (
-    <div className="space-y-6">
-      {/* Calendar Tab Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-line">
+    <div className="space-y-6 animate-in fade-in duration-200">
+      {/* Mode Switcher Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <span className="font-body text-[10px] uppercase font-bold tracking-[0.2em] text-gold block">
-            Studio Operating System
-          </span>
-          <h1 className="font-display text-2xl sm:text-3xl text-deep font-semibold">
-            {activeTab === "studio" ? "Studio Booking & Availability Calendar" : "Social Media Content Calendar"}
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#111827] tracking-tight">
+            {activeTab === "studio" ? "Calendar & Schedule" : "Social Content Planner"}
           </h1>
-          <p className="font-body text-xs text-brown/80 mt-0.5">
+          <p className="font-body text-xs sm:text-sm text-gray-500 mt-1">
             {activeTab === "studio"
-              ? "Live studio slots, booking locks, blackout dates, and direct phone/walk-in reservations."
-              : "Social media schedule, multi-platform publishing, and marketing campaign planner."}
+              ? "Lock slots for off-site or walk-in clients, manage appointments, or block studio unavailable hours."
+              : "Schedule social campaigns and studio editorial releases across platforms."}
           </p>
         </div>
 
-        <div className="flex items-center p-1 bg-cream rounded-full border border-line text-xs font-body font-semibold self-start sm:self-auto shrink-0 shadow-2xs">
+        <div className="flex items-center p-1 bg-white rounded-xl border border-gray-200 text-xs font-body font-medium self-start sm:self-auto shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab("studio")}
-            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full transition-all ${
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-all ${
               activeTab === "studio"
-                ? "bg-deep text-warm-white shadow-xs font-bold"
-                : "text-muted hover:text-deep"
+                ? "bg-[#111827] text-white font-semibold"
+                : "text-gray-500 hover:text-[#111827]"
             }`}
           >
             <Calendar className="w-3.5 h-3.5" />
-            <span>Studio Slots &amp; Bookings</span>
+            <span>Studio Schedule</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("social")}
-            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full transition-all ${
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-all ${
               activeTab === "social"
-                ? "bg-deep text-warm-white shadow-xs font-bold"
-                : "text-muted hover:text-deep"
+                ? "bg-[#111827] text-white font-semibold"
+                : "text-gray-500 hover:text-[#111827]"
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
@@ -54,7 +51,6 @@ export default function CalendarPage() {
         </div>
       </div>
 
-      {/* Tab Content */}
       {activeTab === "studio" ? <StudioCalendarManager /> : <ContentCalendar />}
     </div>
   );

@@ -9,6 +9,7 @@ import {
   parseSlotToTimestampsWAT,
 } from "@/lib/booking-hold";
 import { BookingAnswers, SessionTypeSlug } from "@/lib/types";
+import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { dispatchBookingEmail } from "@/lib/email/mailer";
 import { formatReadableDateWAT } from "@/lib/email/documents";
 
@@ -412,6 +413,30 @@ export async function POST(req: NextRequest) {
       livePackages,
       liveSessions[sessionType]
     );
+
+    // Allow authenticated studio admins to supply an exact offline/negotiated rate or instant confirmation
+    const adminSession =
+      (body as any).agreedPriceOverride != null || (body as any).offlineConfirmed
+        ? await requireAdmin()
+        : null;
+    const rawPriceOverride = Number((body as any).agreedPriceOverride);
+    if (adminSession && Number.isFinite(rawPriceOverride) && rawPriceOverride >= 0) {
+      const pct = estimate.depositPercent || 70;
+      const depAmt = Math.round(rawPriceOverride * (pct / 100));
+      estimate.total = rawPriceOverride;
+      estimate.depositAmount = depAmt;
+      estimate.balanceAmount = Math.max(0, rawPriceOverride - depAmt);
+      estimate.quoteRequired = false;
+      estimate.lineItems = [
+        {
+          id: "studio-offline",
+          label: `${liveSessions[sessionType]?.title || sessionType}${effectivePackageId ? "" : " (Studio Booking)"}`,
+          amount: rawPriceOverride,
+        },
+      ];
+    }
+    const isOfflineConfirmed = Boolean(adminSession && (body as any).offlineConfirmed);
+
     const resolvedPackageName =
       effectivePackageName ||
       livePackages.find((p) => p.id === effectivePackageId)?.name ||
@@ -445,8 +470,14 @@ export async function POST(req: NextRequest) {
     );
 
     const client = clientRows[0];
-    const initialStage = receiptUrl ? "deposit_reported" : priceAgreed ? "agreed_to_price" : "enquiry";
-    const initialWaitingOn = receiptUrl ? "us" : "client";
+    const initialStage = isOfflineConfirmed
+      ? "confirmed"
+      : receiptUrl
+      ? "deposit_reported"
+      : priceAgreed
+      ? "agreed_to_price"
+      : "enquiry";
+    const initialWaitingOn = isOfflineConfirmed || receiptUrl ? "us" : "client";
 
     const normalizedAnswers = {
       ...answers,
@@ -527,7 +558,7 @@ export async function POST(req: NextRequest) {
         )
         VALUES (
           gen_random_uuid(), $1, $2, $3, $4, $5,
-          'held', 0, NOW(), NOW()
+          $6, 0, NOW(), NOW()
         )
         RETURNING *`,
         [
@@ -536,6 +567,7 @@ export async function POST(req: NextRequest) {
           shootEnd || new Date(new Date(shootStart).getTime() + 90 * 60000).toISOString(),
           locationType,
           locationDetail,
+          isOfflineConfirmed ? "confirmed" : "held",
         ]
       );
       bookingRecord = bookingRows[0];
@@ -601,7 +633,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 7. Dispatch automatic confirmation / hold / invoice email to Client & Owner
-    if (ocrConfirmed) {
+    if (ocrConfirmed || isOfflineConfirmed) {
       await dispatchBookingEmail(sql, "deposit_confirmed", { enquiryId: enquiry.id });
     } else if (receiptUrl) {
       await dispatchBookingEmail(sql, "deposit_reported", { enquiryId: enquiry.id });

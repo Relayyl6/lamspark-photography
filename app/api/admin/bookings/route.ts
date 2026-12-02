@@ -32,6 +32,7 @@ export async function GET() {
         e.purpose_text,
         e.feeling_text,
         e.stage as enquiry_stage,
+        e.source as enquiry_source,
         e.answers,
         c.id as client_id,
         c.name as client_name,
@@ -40,7 +41,12 @@ export async function GET() {
         p.amount_expected,
         p.amount_recorded,
         p.bank_reference,
-        p.status as payment_status
+        p.status as payment_status,
+        es.total as estimate_total,
+        es.deposit_percent as estimate_deposit_percent,
+        es.deposit_amount as estimate_deposit_amount,
+        es.balance_amount as estimate_balance_amount,
+        es.line_items as estimate_line_items
       FROM booking b
       JOIN enquiry e ON b.enquiry_id = e.id
       JOIN client c ON e.client_id = c.id
@@ -50,14 +56,34 @@ export async function GET() {
         WHERE payment.enquiry_id = e.id AND payment.kind = 'deposit'
         ORDER BY created_at DESC LIMIT 1
       ) p ON true
+      LEFT JOIN LATERAL (
+        SELECT total, deposit_percent, deposit_amount, balance_amount, line_items
+        FROM estimate_snapshot
+        WHERE estimate_snapshot.enquiry_id = e.id
+        ORDER BY created_at DESC LIMIT 1
+      ) es ON true
       ORDER BY b.shoot_start ASC
     `);
 
     const bookings = rawBookings.map((b: any) => {
       const answers = typeof b.answers === "string" ? JSON.parse(b.answers) : (b.answers || {});
-      const agreedPrice = answers.agreedPrice || (b.amount_expected ? Math.round(b.amount_expected / 0.7) : 0);
-      const balanceDue = Math.max(0, agreedPrice - (b.amount_recorded || b.amount_expected || 0));
+      const depositPercent = Number(b.estimate_deposit_percent) || 70;
+      const agreedPrice =
+        b.estimate_total != null
+          ? Number(b.estimate_total)
+          : answers.agreedPrice ||
+            (b.amount_expected ? Math.round(Number(b.amount_expected) / (depositPercent / 100)) : 0);
+      const depositExpected =
+        b.estimate_deposit_amount != null
+          ? Number(b.estimate_deposit_amount)
+          : Number(b.amount_expected || 0);
+      const depositRecorded = Number(b.amount_recorded || 0);
+      const balanceDue = Math.max(0, agreedPrice - (depositRecorded || depositExpected || 0));
       const holdAnchor = new Date(b.updated_at || b.created_at).getTime();
+      const rawLineItems =
+        typeof b.estimate_line_items === "string"
+          ? JSON.parse(b.estimate_line_items)
+          : b.estimate_line_items || [];
 
       return {
         id: b.id,
@@ -67,6 +93,8 @@ export async function GET() {
         location_type: b.location_type,
         location_detail: b.location_detail,
         status: b.booking_status,
+        enquiry_stage: b.enquiry_stage,
+        source: b.enquiry_source || "Website Booking Wizard",
         hold_expires_at:
           b.booking_status === "held"
             ? new Date(holdAnchor + HOLD_DURATION_MS).toISOString()
@@ -75,10 +103,15 @@ export async function GET() {
         reference_code: b.reference_code,
         session_type: b.session_type,
         purpose_text: b.purpose_text,
+        answers,
         agreed_price: agreedPrice,
-        deposit_recorded: b.amount_recorded || b.amount_expected || 0,
+        deposit_percent: depositPercent,
+        deposit_expected: depositExpected,
+        deposit_recorded: depositRecorded || depositExpected || 0,
         balance_due: balanceDue,
         bank_reference: b.bank_reference,
+        payment_status: b.payment_status || null,
+        line_items: Array.isArray(rawLineItems) ? rawLineItems : [],
         client: {
           id: b.client_id,
           name: b.client_name,

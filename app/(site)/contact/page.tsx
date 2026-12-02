@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { Nav } from "@/components/Nav";
+import { PhilosophyGallery } from "@/components/PhilosophyGallery";
+import { Footer } from "@/components/Footer";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -33,6 +35,7 @@ const DEFAULT_CONTENT: ConciergeContent = {
 
 export default function ContactPage() {
   const [content, setContent] = useState<ConciergeContent>(DEFAULT_CONTENT);
+  const [philosophyPhotos, setPhilosophyPhotos] = useState<any[]>([]);
 
   // Hydrate live content from Neon DB if configured
   useEffect(() => {
@@ -48,6 +51,9 @@ export default function ContactPage() {
             address: c.studio_address || prev.address,
             hours: c.studio_hours || prev.hours,
           }));
+          if (Array.isArray(c.philosophy_photos) && c.philosophy_photos.length > 0) {
+            setPhilosophyPhotos(c.philosophy_photos);
+          }
         }
       })
       .catch(() => {});
@@ -215,6 +221,12 @@ export default function ContactPage() {
 
         </div>
       </main>
+
+      {/* Editorial Philosophy Horizontal Gallery */}
+      <PhilosophyGallery initialPhotos={philosophyPhotos} />
+
+      {/* Editorial Footer */}
+      <Footer />
     </div>
   );
 }
