@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
-import { triageInboundMessage, classifyInboundMessageWithMultiAI } from "@/lib/ai/service";
+import { triageInboundMessage, classifyInboundMessageWithMultiAI, generateStudioAutoReply } from "@/lib/ai/service";
 import { sendWhatsAppMessage } from "@/lib/integrations/whatsapp/baileys";
 import { sendInstagramMessage } from "@/lib/integrations/instagram/client";
 
@@ -117,8 +117,10 @@ export async function POST(req: NextRequest) {
       );
 
       let convId: string;
+      let convState: string = "bot";
       if (conv.length > 0) {
         convId = conv[0].id;
+        convState = conv[0].state || "bot";
       } else {
         const newConv = await sql.query(
           `INSERT INTO conversation (
@@ -132,18 +134,17 @@ export async function POST(req: NextRequest) {
       }
 
       // Multi-Model AI Consensus Triage
+      let triage = triageInboundMessage(message.trim());
       let label = intent_tag;
       let draft = "";
       let category = "business";
       let isBusiness = true;
       try {
-        const triage = await classifyInboundMessageWithMultiAI(message.trim());
-        if (triage) {
-          label = label || triage.label;
-          draft = triage.suggestedAction || "";
-          category = triage.category;
-          isBusiness = triage.isBusiness;
-        }
+        triage = await classifyInboundMessageWithMultiAI(message.trim());
+        label = label || triage.label;
+        draft = triage.suggestedAction || "";
+        category = triage.category;
+        isBusiness = triage.isBusiness;
       } catch {
         label = label || "session_inquiry";
       }
@@ -164,11 +165,31 @@ export async function POST(req: NextRequest) {
         [convId]
       );
 
+      // If in AI Mode and business inquiry, also generate & record AI response preview in thread
+      let aiReplyRow: any = null;
+      if (convState === "bot" && isBusiness) {
+        const aiReply = await generateStudioAutoReply({
+          clientName: sender_name.trim(),
+          incomingText: message.trim(),
+          triage,
+        });
+        const repRows = await sql.query(
+          `INSERT INTO message (
+            id, conversation_id, direction, body, sent_by, status, ai_label, category, is_business, created_at, updated_at
+          ) VALUES (
+            gen_random_uuid(), $1, 'outbound', $2, 'LamSparks AI Assistant', 'simulated', $3, 'business', true, NOW(), NOW()
+          ) RETURNING *`,
+          [convId, aiReply, label]
+        );
+        aiReplyRow = repRows[0] || null;
+      }
+
       return NextResponse.json({
         success: true,
         action: "simulated_inbound",
         conversation: { id: convId, clientName: sender_name, channel },
         message: inserted[0],
+        aiReply: aiReplyRow,
       });
     }
 

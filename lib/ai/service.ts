@@ -873,3 +873,87 @@ export function checkDepositScreenshot(
     notes,
   };
 }
+
+/**
+ * Generates a grounded WhatsApp auto-reply for LamSparks Photography when a conversation
+ * is in AI Mode (`state === 'bot'`) and the incoming message is classified as studio business.
+ * Reads live rates from Neon (`getLiveSessionTypes`) and never auto-confirms bank deposits.
+ */
+export async function generateStudioAutoReply(params: {
+  clientName: string;
+  incomingText: string;
+  triage: TriageResult;
+  recentHistory?: Array<{ direction: string; body: string }>;
+}): Promise<string> {
+  const { getLiveSessionTypes } = await import("@/lib/catalog/live");
+  const { getSiteUrl } = await import("@/lib/metadata");
+
+  const firstName =
+    (params.clientName || "")
+      .trim()
+      .split(/\s+/)[0]
+      ?.replace(/[^a-zA-Z'-]/g, "") || "there";
+  const siteUrl = getSiteUrl();
+  const bookUrl = `${siteUrl}/book`;
+
+  let sessionsSummary = "";
+  try {
+    const liveSessions = await getLiveSessionTypes();
+    sessionsSummary = Object.values(liveSessions)
+      .filter((s) => s.slug !== "not-sure")
+      .map((s) => {
+        const rate = s.promoPrice ?? s.fromPrice;
+        const rateLabel = rate ? `from ₦${Number(rate).toLocaleString()}` : "Custom quote";
+        return `- ${s.title}: ${rateLabel} (${s.depositPercent ?? s.defaultDepositPercent}% deposit, delivery: ${s.standardDeliveryDays})`;
+      })
+      .join("\n");
+  } catch {}
+
+  const historyLines = (params.recentHistory || [])
+    .slice(-6)
+    .map((h) => `${h.direction === "outbound" ? "LamSparks" : "Client"}: ${h.body}`)
+    .join("\n");
+
+  const prompt = `You are LamSparks' automated concierge assistant on WhatsApp for Osemene's private portrait & event studio in Maitama, Abuja, Nigeria.
+Write ONE warm, concise WhatsApp reply (2 to 4 short sentences max, plain text, no markdown asterisks overload) directly to ${firstName}.
+
+STUDIO FACTS (NEVER invent rates or policies outside these facts):
+- Studio location: Maitama Suite, Abuja, Nigeria
+- Working hours: 09:00 – 18:00 WAT (Monday – Saturday)
+- Booking & instant estimate portal: ${bookUrl}
+- Official Fidelity Bank account (only share if asking to pay deposit): ${OFFICIAL_STUDIO_BANK.accountName} · ${OFFICIAL_STUDIO_BANK.bankName} · ${OFFICIAL_STUDIO_BANK.accountNumber}
+${sessionsSummary ? `- Live Session Starting Rates:\n${sessionsSummary}` : ""}
+
+STRICT RULES:
+1. Introduce yourself naturally if first contact, or answer directly if continuing a chat.
+2. NEVER say a bank deposit is confirmed or verified — if they sent a receipt/payment proof, say "Received! Osemene's team will manually verify it against our Fidelity Bank account and confirm your date shortly."
+3. If asking about prices/packages, quote the exact matching live rate(s) above and link them to ${bookUrl}.
+4. Always leave room for them to ask to speak directly with Osemene (the photographer/owner).
+5. Client intent detected: ${params.triage.label} (${params.triage.summary})
+
+${historyLines ? `Recent conversation:\n${historyLines}\n` : ""}Latest client message: "${params.incomingText}"
+
+Reply text only:`;
+
+  try {
+    const reply = await callGemini([{ parts: [{ text: prompt }] }]);
+    const cleaned = reply.trim().replace(/^["']|["']$/g, "");
+    if (cleaned.length >= 10) {
+      return cleaned;
+    }
+  } catch (err) {
+    console.warn("[AI Auto-Reply Gemini Fallback]", err);
+  }
+
+  // Deterministic grounded fallback when Gemini is unavailable
+  if (params.triage.label === "deposit_submission") {
+    return `Hello ${firstName}! Thank you for sending this through. Our studio team will verify your transfer against our ${OFFICIAL_STUDIO_BANK.bankName} account and confirm your booking shortly. Let me know if you'd like to speak directly with Osemene.`;
+  }
+  if (params.triage.label === "rescheduling") {
+    return `Hello ${firstName}, we'd be happy to check studio availability for a new date. You can view open slots at ${bookUrl} or share your preferred date and time, and Osemene will confirm for you.`;
+  }
+  if (params.triage.label === "complaint") {
+    return `Hello ${firstName}, thank you for letting us know. I have flagged your message for Osemene right away so she can look into this personally and respond shortly.`;
+  }
+  return `Hello ${firstName}, welcome to LamSparks Photography in Maitama, Abuja! You can explore collections, view live starting rates, and reserve your preferred shoot date anytime at ${bookUrl}. Reply here if you have any questions or would like to talk to Osemene.`;
+}
