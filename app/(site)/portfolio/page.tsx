@@ -254,7 +254,7 @@ export default function PortfolioPage() {
                   Curated Works &amp; Events
                 </h2>
                 <p className="font-body text-xs sm:text-sm text-brown/85 mt-2 max-w-xl">
-                  Explore fine art captures from our private Maitama studio, executive bilateral delegations, luxury weddings, and grand Nigerian galas.
+                  Explore fine art captures from our bespoke Abuja commissions, executive bilateral delegations, luxury weddings, and grand Nigerian galas.
                 </p>
               </div>
 
@@ -445,7 +445,7 @@ export default function PortfolioPage() {
                 No Photographs in this Event Archive Yet
               </h3>
               <p className="font-body text-sm text-muted max-w-md mx-auto mb-6">
-                Our atelier is currently colour-grading new commissions from our Maitama studio for this event collection.
+                Our team is currently colour-grading new Abuja commissions for this event collection.
               </p>
               <button
                 type="button"
@@ -468,7 +468,7 @@ export default function PortfolioPage() {
               </span>
             </div>
             <div className="flex items-center gap-4">
-              <span>Maitama Studio &amp; Abuja Commissions</span>
+              <span>Abuja &amp; Nationwide Commissions</span>
               <span>·</span>
               <Link href="/contact" className="text-gold hover:underline font-semibold">
                 Commission a Session →

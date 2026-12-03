@@ -567,7 +567,7 @@ export function BookingsTracker() {
                     <MapPin className="w-3.5 h-3.5 text-gold" />
                     <span className="capitalize">
                       {b.location_type === "studio"
-                        ? "Maitama Studio Suite, Abuja"
+                        ? "Abuja · Coordinated Shoot Space"
                         : b.location_detail || "Outdoor / Client Residence"}
                     </span>
                   </div>
@@ -859,7 +859,7 @@ export function BookingsTracker() {
                 </div>
 
                 <p className="text-[11px] text-muted font-body leading-relaxed">
-                  Per studio policy, date changes within 72 hours of the original shoot date carry no penalty when coordinated with the Maitama studio assistant.
+                  Per studio policy, date changes within 72 hours of the original shoot date carry no penalty when coordinated with LamSparks concierge.
                 </p>
               </div>
 
@@ -1022,7 +1022,7 @@ export function BookingsTracker() {
                   <MapPin className="w-3.5 h-3.5 text-gold" />
                   <span className="capitalize">
                     {detailBooking.location_type === "studio"
-                      ? "Maitama Studio Suite, Abuja"
+                      ? "Abuja · Coordinated Shoot Space"
                       : detailBooking.location_detail || "Outdoor / Client Residence"}
                   </span>
                 </div>

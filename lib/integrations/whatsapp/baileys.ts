@@ -2,11 +2,13 @@ import QRCode from "qrcode";
 import pino from "pino";
 import { neon } from "@neondatabase/serverless";
 import {
-  classifyInboundMessageWithMultiAI,
-  generateStudioAutoReply,
-  triageInboundMessage,
   type TriageResult,
 } from "@/lib/ai/service";
+import {
+  assess,
+  handleInboundMessage,
+  type ConversationState,
+} from "@/lib/ai/studio-assistant";
 import { usePostgresAuthState } from "./postgres-auth";
 import makeWASocket, {
   Browsers,
@@ -84,6 +86,22 @@ function isDisallowedJid(jid: string): boolean {
     j.includes("@newsletter") ||
     j.includes("@broadcast")
   );
+}
+
+// Per-phone mutex queue prevents duplicate client/conversation rows on concurrent message events
+const phoneProcessLocks = new Map<string, Promise<void>>();
+function withPhoneLock(phoneKey: string, task: () => Promise<void>): Promise<void> {
+  const prev = phoneProcessLocks.get(phoneKey) || Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(task)
+    .finally(() => {
+      if (phoneProcessLocks.get(phoneKey) === next) {
+        phoneProcessLocks.delete(phoneKey);
+      }
+    });
+  phoneProcessLocks.set(phoneKey, next);
+  return next;
 }
 
 let keepAliveTimer: NodeJS.Timeout | null = null;
@@ -521,7 +539,7 @@ export async function initWhatsApp(
           "";
 
         if (!bodyText.trim() && isImage) {
-          bodyText = "[Bank Transfer Receipt Screenshot Attached]";
+          bodyText = "[Image Attachment]";
         }
 
         if (!bodyText.trim()) continue;
@@ -531,175 +549,232 @@ export async function initWhatsApp(
         const senderName = isSelfChat ? "Self Test (Studio Line)" : m.pushName || formattedPhone;
         const hostPhone = myPhoneDigits ? `+${myPhoneDigits}` : "+2348130847299";
 
-        try {
-          const client = await sql.query(
-            `SELECT id, name, whatsapp_e164, messaging_consent FROM client WHERE whatsapp_e164 = $1 LIMIT 1`,
-            [formattedPhone]
-          );
-
-          // Ignore outbound messages sent from phone to contacts not in studio inbox
-          if (m.key.fromMe && !isSelfChat && client.length === 0) {
-            continue;
-          }
-
-          let clientId: string;
-          let hasConsent = true;
-          if (client.length > 0) {
-            clientId = client[0].id;
-            hasConsent = client[0].messaging_consent !== false;
-          } else {
-            const newClient = await sql.query(
-              `INSERT INTO client (
-                id, name, whatsapp_e164, source_first, messaging_consent, created_at, updated_at
-              ) VALUES (
-                gen_random_uuid(), $1, $2, 'whatsapp_baileys', true, NOW(), NOW()
-              ) RETURNING id`,
-              [senderName, formattedPhone]
+        await withPhoneLock(formattedPhone, async () => {
+          try {
+            const client = await sql.query(
+              `SELECT id, name, whatsapp_e164, messaging_consent FROM client WHERE whatsapp_e164 = $1 LIMIT 1`,
+              [formattedPhone]
             );
-            clientId = newClient[0].id;
-          }
 
-          const conv = await sql.query(
-            `SELECT id, state FROM conversation WHERE client_id = $1 AND channel = 'whatsapp' AND (host_account = $2 OR account_phone = $2 OR host_account IS NULL) LIMIT 1`,
-            [clientId, hostPhone]
-          );
-
-          if (m.key.fromMe && !isSelfChat && conv.length === 0) {
-            continue;
-          }
-
-          let convId: string;
-          let convState: string = "bot";
-          if (conv.length > 0) {
-            convId = conv[0].id;
-            convState = conv[0].state || "bot";
-            await sql.query(
-              `UPDATE conversation SET host_account = COALESCE(host_account, $1), account_phone = COALESCE(account_phone, $1) WHERE id = $2`,
-              [hostPhone, convId]
-            );
-          } else {
-            const newConv = await sql.query(
-              `INSERT INTO conversation (
-                id, client_id, channel, state, host_account, account_phone, last_inbound_at, created_at, updated_at
-              ) VALUES (
-                gen_random_uuid(), $1, 'whatsapp', 'bot', $2, $2, NOW(), NOW(), NOW()
-              ) RETURNING id`,
-              [clientId, hostPhone]
-            );
-            convId = newConv[0].id;
-          }
-
-          // Deduplicate rapid retries / phone-echoes of messages just written
-          const dupe = await sql.query(
-            `SELECT id FROM message WHERE conversation_id = $1 AND body = $2 AND created_at > NOW() - INTERVAL '2 minutes' LIMIT 1`,
-            [convId, cleanBody]
-          );
-          if (dupe.length > 0) continue;
-
-          const direction = m.key.fromMe && !isSelfChat ? "outbound" : "inbound";
-          let triage: TriageResult = triageInboundMessage(cleanBody);
-          let label = isImage ? "deposit_submission" : triage.label;
-          let draft = isImage ? "Inspect bank transfer screenshot in Studio Deposit Queue" : triage.suggestedAction;
-          let category = triage.category;
-          let isBusiness = triage.isBusiness;
-
-          if (direction === "inbound") {
-            try {
-              triage = await classifyInboundMessageWithMultiAI(cleanBody);
-              label = triage.label;
-              draft = triage.suggestedAction || "";
-              category = triage.category;
-              isBusiness = triage.isBusiness;
-            } catch {}
-          }
-
-          // Handle STOP opt-out immediately
-          if (direction === "inbound" && cleanBody.toUpperCase() === "STOP") {
-            hasConsent = false;
-            convState = "human";
-            await sql.query(`UPDATE client SET messaging_consent = false, updated_at = NOW() WHERE id = $1`, [clientId]).catch(() => {});
-            await sql.query(`UPDATE conversation SET state = 'human', updated_at = NOW() WHERE id = $1`, [convId]).catch(() => {});
-          }
-
-          await sql.query(
-            `INSERT INTO message (
-              id, conversation_id, direction, body, status, ai_label, ai_draft, category, is_business, created_at, updated_at
-            ) VALUES (
-              gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW()
-            )`,
-            [
-              convId,
-              direction,
-              cleanBody,
-              direction === "outbound" ? "sent" : "delivered",
-              label,
-              draft,
-              category,
-              isBusiness,
-            ]
-          );
-
-          await sql.query(
-            `UPDATE conversation SET last_inbound_at = CASE WHEN $2 = 'inbound' THEN NOW() ELSE last_inbound_at END, updated_at = NOW() WHERE id = $1`,
-            [convId, direction]
-          );
-
-          setStatusUpdate({
-            statusDetail: `Last ${direction}: ${senderName} ("${cleanBody.slice(0, 28)}${cleanBody.length > 28 ? "…" : ""}")`,
-          });
-
-          // AI Mode Auto-Responder: fires only on live inbound ("notify") business chats when state === "bot" & consented
-          if (
-            type === "notify" &&
-            direction === "inbound" &&
-            convState === "bot" &&
-            isBusiness &&
-            hasConsent
-          ) {
-            try {
-              const histRows = await sql.query(
-                `SELECT direction, body FROM message WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 6`,
-                [convId]
-              );
-              const recentHistory = [...histRows].reverse().map((r) => ({
-                direction: String(r.direction || "inbound"),
-                body: String(r.body || ""),
-              }));
-              const aiReply = await generateStudioAutoReply({
-                clientName: senderName,
-                incomingText: cleanBody,
-                triage,
-                recentHistory,
-              });
-
-              const replyTargetJid = rawJid.endsWith("@lid")
-                ? rawJid
-                : `${phoneDigits}@s.whatsapp.net`;
-              const sentMsg = await sock.sendMessage(replyTargetJid, { text: aiReply });
-              trackSentMessageId(sentMsg?.key?.id);
-
-              await sql.query(
-                `INSERT INTO message (
-                  id, conversation_id, direction, body, sent_by, status, ai_label, category, is_business, created_at, updated_at
-                ) VALUES (
-                  gen_random_uuid(), $1, 'outbound', $2, 'LamSparks AI Assistant', 'sent', $3, 'business', true, NOW(), NOW()
-                )`,
-                [convId, aiReply, label]
-              );
-
-              await sql.query(
-                `UPDATE conversation SET updated_at = NOW() WHERE id = $1`,
-                [convId]
-              );
-
-              console.log(`[Baileys AI Auto-Reply] Replied to ${senderName} (${formattedPhone})`);
-            } catch (aiErr) {
-              console.error("[Baileys AI Auto-Reply Error]", aiErr);
+            // Ignore outbound messages sent from phone to contacts not in studio inbox
+            if (m.key.fromMe && !isSelfChat && client.length === 0) {
+              return;
             }
+
+            let clientId: string;
+            let hasConsent = true;
+            if (client.length > 0) {
+              clientId = client[0].id;
+              hasConsent = client[0].messaging_consent !== false;
+            } else {
+              const newClient = await sql.query(
+                `INSERT INTO client (
+                  id, name, whatsapp_e164, source_first, messaging_consent, created_at, updated_at
+                ) VALUES (
+                  gen_random_uuid(), $1, $2, 'whatsapp_baileys', true, NOW(), NOW()
+                ) RETURNING id`,
+                [senderName, formattedPhone]
+              );
+              clientId = newClient[0].id;
+            }
+
+            const conv = await sql.query(
+              `SELECT id, state FROM conversation
+               WHERE client_id = $1 AND channel = 'whatsapp'
+               ORDER BY updated_at DESC LIMIT 1`,
+              [clientId]
+            );
+
+            if (m.key.fromMe && !isSelfChat && conv.length === 0) {
+              return;
+            }
+
+            let convId: string;
+            let convState: string = "bot";
+            if (conv.length > 0) {
+              convId = conv[0].id;
+              convState = conv[0].state || "bot";
+              await sql.query(
+                `UPDATE conversation SET host_account = COALESCE(host_account, $1), account_phone = COALESCE(account_phone, $1) WHERE id = $2`,
+                [hostPhone, convId]
+              );
+            } else {
+              const newConv = await sql.query(
+                `INSERT INTO conversation (
+                  id, client_id, channel, state, host_account, account_phone, last_inbound_at, created_at, updated_at
+                ) VALUES (
+                  gen_random_uuid(), $1, 'whatsapp', 'bot', $2, $2, NOW(), NOW(), NOW()
+                ) RETURNING id`,
+                [clientId, hostPhone]
+              );
+              convId = newConv[0].id;
+            }
+
+            // Deduplicate rapid retries / phone-echoes of messages just written
+            const dupe = await sql.query(
+              `SELECT id FROM message WHERE conversation_id = $1 AND body = $2 AND created_at > NOW() - INTERVAL '2 minutes' LIMIT 1`,
+              [convId, cleanBody]
+            );
+            if (dupe.length > 0) return;
+
+            const direction = m.key.fromMe && !isSelfChat ? "outbound" : "inbound";
+
+            // Pull recent history once for context-aware classification & reply grounding
+            const histRows = await sql.query(
+              `SELECT direction, body, is_business FROM message WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 6`,
+              [convId]
+            );
+            const recentHistory = [...histRows].reverse().map((r) => ({
+              direction: String(r.direction || "inbound"),
+              body: String(r.body || ""),
+              isBusiness: Boolean(r.is_business),
+            }));
+
+            // Human phone takeover: if phone owner texts this contact manually, switch conversation to human mode
+            if (direction === "outbound" && convState === "bot") {
+              convState = "human";
+              await sql
+                .query(`UPDATE conversation SET state = 'human', updated_at = NOW() WHERE id = $1`, [convId])
+                .catch(() => {});
+            }
+
+            let label = "personal";
+            let draft = "";
+            let category = "personal";
+            let isBusiness = false;
+            let autoReplyText: string | null = null;
+            let isOptOut = false;
+
+            if (direction === "inbound") {
+              const timingRows = await sql.query(
+                `SELECT
+                  MAX(CASE WHEN is_business = true AND direction = 'inbound' THEN EXTRACT(EPOCH FROM created_at) * 1000 END) AS last_biz_ms,
+                  MAX(CASE WHEN direction = 'outbound' AND COALESCE(sent_by, '') <> 'LamSparks AI Assistant' THEN EXTRACT(EPOCH FROM created_at) * 1000 END) AS last_human_ms
+                 FROM message
+                 WHERE conversation_id = $1`,
+                [convId]
+              );
+              const botTimeRows = await sql.query(
+                `SELECT EXTRACT(EPOCH FROM created_at) * 1000 AS ts
+                 FROM message
+                 WHERE conversation_id = $1
+                   AND direction = 'outbound'
+                   AND sent_by = 'LamSparks AI Assistant'
+                   AND created_at > NOW() - INTERVAL '1 hour'
+                 ORDER BY created_at DESC LIMIT 10`,
+                [convId]
+              );
+
+              const assistantState: ConversationState = {
+                mode: !hasConsent ? "paused" : convState === "human" ? "human" : convState === "paused" ? "paused" : "bot",
+                lastBusinessAt: timingRows[0]?.last_biz_ms ? Number(timingRows[0].last_biz_ms) : undefined,
+                lastHumanReplyAt: timingRows[0]?.last_human_ms ? Number(timingRows[0].last_human_ms) : undefined,
+                botReplyTimes: botTimeRows.map((r: any) => Number(r.ts)).filter((n: number) => Number.isFinite(n)),
+              };
+
+              const decision = await handleInboundMessage(
+                {
+                  text: cleanBody,
+                  clientName: senderName,
+                  history: recentHistory.map((h) => ({ direction: h.direction, body: h.body })),
+                  state: assistantState,
+                },
+                {
+                  onDecision: (d) => {
+                    console.log(`[StudioAssistant][${formattedPhone}] action=${d.action} trace=${d.trace.join(" -> ")}`);
+                  },
+                }
+              );
+
+              const threadActive = Boolean(
+                assistantState.lastBusinessAt && Date.now() - assistantState.lastBusinessAt < 24 * 3600e3
+              );
+              const assessed = decision.assessment ?? assess(cleanBody, { threadActive });
+              isBusiness = assessed.verdict === "business";
+              category =
+                assessed.verdict === "business"
+                  ? "business"
+                  : assessed.verdict === "automated"
+                  ? "automated"
+                  : "personal";
+              label = decision.intent || assessed.intent || (category === "automated" ? "spam" : "personal");
+              draft = decision.reply ? `${decision.reason} | Draft: ${decision.reply}` : decision.reason;
+
+              if (decision.action === "opt_out") {
+                isOptOut = true;
+                hasConsent = false;
+                convState = "paused";
+                await sql.query(`UPDATE client SET messaging_consent = false, updated_at = NOW() WHERE id = $1`, [clientId]).catch(() => {});
+                await sql.query(`UPDATE conversation SET state = 'paused', updated_at = NOW() WHERE id = $1`, [convId]).catch(() => {});
+              } else if (type === "notify" && decision.action === "auto_reply" && decision.reply && hasConsent) {
+                autoReplyText = decision.reply;
+              }
+            } else {
+              // Human owner outbound message preserves thread classification cleanly without polluting unrelated contacts
+              const hadBiz = recentHistory.some((h) => h.isBusiness);
+              isBusiness = hadBiz;
+              category = hadBiz ? "business" : "personal";
+              label = hadBiz ? "session_inquiry" : "personal";
+            }
+
+            await sql.query(
+              `INSERT INTO message (
+                id, conversation_id, direction, body, status, ai_label, ai_draft, category, is_business, created_at, updated_at
+              ) VALUES (
+                gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW()
+              )`,
+              [
+                convId,
+                direction,
+                cleanBody,
+                direction === "outbound" ? "sent" : "delivered",
+                label,
+                draft,
+                category,
+                isBusiness,
+              ]
+            );
+
+            await sql.query(
+              `UPDATE conversation SET last_inbound_at = CASE WHEN $2 = 'inbound' THEN NOW() ELSE last_inbound_at END, updated_at = NOW() WHERE id = $1`,
+              [convId, direction]
+            );
+
+            setStatusUpdate({
+              statusDetail: `Last ${direction}: ${senderName} ("${cleanBody.slice(0, 28)}${cleanBody.length > 28 ? "…" : ""}")`,
+            });
+
+            if (autoReplyText && !isOptOut) {
+              try {
+                const replyTargetJid = rawJid.endsWith("@lid")
+                  ? rawJid
+                  : `${phoneDigits}@s.whatsapp.net`;
+                const sentMsg = await sock.sendMessage(replyTargetJid, { text: autoReplyText });
+                trackSentMessageId(sentMsg?.key?.id);
+
+                await sql.query(
+                  `INSERT INTO message (
+                    id, conversation_id, direction, body, sent_by, status, ai_label, category, is_business, created_at, updated_at
+                  ) VALUES (
+                    gen_random_uuid(), $1, 'outbound', $2, 'LamSparks AI Assistant', 'sent', $3, 'business', true, NOW(), NOW()
+                  )`,
+                  [convId, autoReplyText, label]
+                );
+
+                await sql.query(
+                  `UPDATE conversation SET updated_at = NOW() WHERE id = $1`,
+                  [convId]
+                );
+
+                console.log(`[Baileys AI Auto-Reply] Replied to ${senderName} (${formattedPhone})`);
+              } catch (aiErr) {
+                console.error("[Baileys AI Auto-Reply Error]", aiErr);
+              }
+            }
+          } catch (dbErr) {
+            console.error("[Baileys Inbound DB Ingest Error]", dbErr);
           }
-        } catch (dbErr) {
-          console.error("[Baileys Inbound DB Ingest Error]", dbErr);
-        }
+        });
       }
     });
 

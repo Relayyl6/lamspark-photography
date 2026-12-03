@@ -174,7 +174,7 @@ export function Footer() {
               </li>
               <li>
                 <Link href="/contact" className="hover:text-gold transition-colors whitespace-nowrap">
-                  Maitama Studio Suite
+                  Abuja Concierge
                 </Link>
               </li>
             </ul>

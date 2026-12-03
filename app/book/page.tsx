@@ -72,14 +72,14 @@ const KANBAN_STAGE_CONFIG: Record<
     badgeLabel: "Awaiting Deposit",
     badgeColor: "bg-amber-100 text-amber-900 border-amber-300",
     title: "Your Time Slot is Held",
-    description: "Your session slot is temporarily held. Transfer your deposit to lock this date on Osemene's Maitama calendar.",
+    description: "Your session slot is temporarily held. Transfer your deposit to lock this date on Osemene's Abuja calendar.",
   },
   agreed_to_price: {
     stepIndex: 0,
     badgeLabel: "Awaiting Deposit",
     badgeColor: "bg-amber-100 text-amber-900 border-amber-300",
     title: "Your Time Slot is Held",
-    description: "Your session slot is temporarily held. Transfer your deposit to lock this date on Osemene's Maitama calendar.",
+    description: "Your session slot is temporarily held. Transfer your deposit to lock this date on Osemene's Abuja calendar.",
   },
   deposit_reported: {
     stepIndex: 1,
@@ -93,14 +93,14 @@ const KANBAN_STAGE_CONFIG: Record<
     badgeLabel: "Deposit Confirmed",
     badgeColor: "bg-emerald-100 text-emerald-800 border-emerald-300",
     title: "Session Confirmed & Locked",
-    description: "Deposit verified! Your shoot date is permanently locked on Osemene's private Maitama studio schedule.",
+    description: "Deposit verified! Your shoot date is permanently locked on Osemene's Abuja schedule.",
   },
   preparation: {
     stepIndex: 2,
     badgeLabel: "Prep & Styling",
     badgeColor: "bg-purple-100 text-purple-900 border-purple-300",
     title: "Wardrobe & Styling Prep",
-    description: "Our atelier team is preparing your lighting moodboards and dressing suite for session day.",
+    description: "Osemene's team is preparing your lighting plan and session location details ahead of shoot day.",
   },
   confirmed: {
     stepIndex: 2,
@@ -1167,7 +1167,7 @@ function BookingWizard() {
                           </span>
                         </h1>
                         <p className="text-xs text-[#6E6359] mt-1">
-                          Scheduled for {activeBooking.shootDateFormatted || selectedDate} at {activeBooking.shootTimeSlot || timeSlot} · LamSparks Private Studio, Abuja
+                          Scheduled for {activeBooking.shootDateFormatted || selectedDate} at {activeBooking.shootTimeSlot || timeSlot} · Abuja, Nigeria
                         </p>
                       </div>
 
@@ -1348,15 +1348,15 @@ function BookingWizard() {
                                 <p className="text-xs text-[#6E6359] mt-0.5">
                                   {activeBooking.status === "reported"
                                     ? "Your transfer proof was uploaded. Osemene's team is confirming settlement."
-                                    : "Your shoot date is reserved on Osemene's private Maitama studio schedule."}
+                                    : "Your shoot date is reserved on Osemene's Abuja schedule."}
                                 </p>
                               </div>
                             </div>
 
                             <div className="p-4 rounded-2xl bg-[#F8F4EE] border border-[#E5DECF] space-y-2 text-xs">
                               <div className="flex items-center justify-between">
-                                <span className="text-[#6E6359]">Studio Atelier:</span>
-                                <span className="font-semibold text-[#1A1410]">LamSparks Private Studio, Maitama, Abuja</span>
+                                <span className="text-[#6E6359]">Location:</span>
+                                <span className="font-semibold text-[#1A1410]">Abuja, Nigeria · Coordinated Upon Booking</span>
                               </div>
                               <div className="flex items-center justify-between">
                                 <span className="text-[#6E6359]">Arrival Guideline:</span>
@@ -1839,7 +1839,7 @@ function BookingWizard() {
                         <li className="flex items-start gap-2">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#C9A96E] shrink-0 mt-1.5" />
                           <span>
-                            <strong className="text-[#1A1410]">Atelier Studio Suite:</strong> Private dressing suite, climate-controlled studio, and professional lighting director are included with all sessions.
+                            <strong className="text-[#1A1410]">Bespoke Session Experience:</strong> Dedicated session direction, location coordination, and professional lighting are included with all bookings.
                           </span>
                         </li>
                         <li className="flex items-start gap-2">

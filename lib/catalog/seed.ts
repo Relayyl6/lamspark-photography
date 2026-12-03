@@ -112,7 +112,7 @@ export const SESSION_TYPES: Record<SessionTypeSlug, SessionTypeMeta> = {
     slug: "individual-portrait",
     title: "Individual Portraits",
     tagline: "Thoughtful personal portraits that capture your authentic presence.",
-    description: "A private studio experience tailored to your milestone, birthday, or creative expression. Guided posing that feels effortless.",
+    description: "A bespoke portrait experience tailored to your milestone, birthday, or creative expression. Guided posing that feels effortless.",
     fromPrice: 85000,
     heroImage: "/images/client/corporate_2.webp",
     defaultDepositPercent: 70,

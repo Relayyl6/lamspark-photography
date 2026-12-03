@@ -7,7 +7,7 @@ import { buildPageMetadata } from "@/lib/metadata";
 export const metadata: Metadata = buildPageMetadata({
   title: "Studio Shoot Guidelines & Wardrobe Prep",
   description:
-    "Wardrobe tonal guidance, arrival timing, and studio preparation checklist for a calm portrait session at LamSparks Photography in Maitama, Abuja.",
+    "Wardrobe tonal guidance, arrival timing, and preparation checklist for a calm portrait session with LamSparks Photography in Abuja, Nigeria.",
   path: "/legal/shoot-guidelines",
 });
 

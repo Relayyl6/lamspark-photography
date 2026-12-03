@@ -9,15 +9,15 @@ const siteUrl = getSiteUrl();
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "LamSparks Photography | Bespoke Portrait & Event Studio | Abuja, Nigeria",
+    default: "LamSparks Photography | Bespoke Portrait & Event Photography | Abuja, Nigeria",
     template: "%s | LamSparks Photography Abuja",
   },
   description:
-    "Unhurried private portrait & event photography in Maitama, Abuja by Osemene. Book Toddler, Maternity, Newborn, Family, Executive Headshots, and Traditional & White Weddings with transparent packages from ₦85,000 and live studio date booking.",
+    "Unhurried bespoke portrait & event photography in Abuja, Nigeria by Osemene. Book Toddler, Maternity, Newborn, Family, Executive Headshots, and Traditional & White Weddings with transparent packages from ₦85,000 and live date booking.",
   keywords: [
     "LamSparks Photography",
     "Abuja photographer",
-    "Maitama photography studio",
+    "portrait photography Abuja",
     "maternity photography Abuja",
     "toddler photoshoot Abuja",
     "luxury portraits Nigeria",
@@ -53,18 +53,18 @@ export const metadata: Metadata = {
     shortcut: ["/icon.svg"],
   },
   openGraph: {
-    title: "LamSparks Photography | Bespoke Portrait & Event Studio · Abuja",
+    title: "LamSparks Photography | Bespoke Portrait & Event Photography · Abuja",
     description:
-      "Private photography atelier in Maitama, Abuja by Osemene. Toddlers, Maternity, Newborn, Families, Executive Portraits & Luxury Weddings — view packages from ₦85,000, explore portfolios, and lock your shoot date online.",
+      "Bespoke portrait & event photography in Abuja, Nigeria by Osemene. Toddlers, Maternity, Newborn, Families, Executive Portraits & Luxury Weddings — view packages from ₦85,000, explore portfolios, and lock your shoot date online.",
     url: siteUrl,
-    siteName: "LamSparks Photography · Abuja Atelier",
+    siteName: "LamSparks Photography · Abuja",
     images: [
       {
         url: DEFAULT_OG_IMAGE,
         width: 1200,
         height: 630,
         type: "image/jpeg",
-        alt: "LamSparks Photography Atelier · Bespoke Portrait & Event Studio in Abuja, Nigeria",
+        alt: "LamSparks Photography · Bespoke Portrait & Event Photography in Abuja, Nigeria",
       },
     ],
     locale: "en_NG",
@@ -72,13 +72,13 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "LamSparks Photography | Bespoke Portrait & Event Studio · Abuja",
+    title: "LamSparks Photography | Bespoke Portrait & Event Photography · Abuja",
     description:
-      "Private photography studio in Maitama, Abuja for Toddlers, Maternity, Families, Executive Portraits & Weddings. View pricing and book your session date online.",
+      "Bespoke photography in Abuja, Nigeria for Toddlers, Maternity, Families, Executive Portraits & Weddings. View pricing and book your session date online.",
     images: [
       {
         url: DEFAULT_OG_IMAGE,
-        alt: "LamSparks Photography Atelier · Abuja, Nigeria",
+        alt: "LamSparks Photography · Abuja, Nigeria",
       },
     ],
     creator: "@lamsparksphotography",
@@ -136,14 +136,14 @@ export default function RootLayout({
               "@type": "PhotographyBusiness",
               name: "LamSparks Photography",
               description:
-                "Bespoke portrait and event photography studio in Maitama, Abuja, Nigeria by Osemene — specialising in toddler, maternity, newborn, family, executive headshots, and luxury weddings.",
+                "Bespoke portrait and event photography in Abuja, Nigeria by Osemene — specialising in toddler, maternity, newborn, family, executive headshots, and luxury weddings.",
               url: siteUrl,
               image: `${siteUrl}${DEFAULT_OG_IMAGE}`,
               telephone: "+2348130847299",
               priceRange: "₦85,000 - ₦650,000+",
               address: {
                 "@type": "PostalAddress",
-                addressLocality: "Maitama, Abuja",
+                addressLocality: "Abuja",
                 addressRegion: "FCT",
                 addressCountry: "NG",
               },

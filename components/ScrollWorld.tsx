@@ -38,12 +38,12 @@ const STORIES: StoryCard[] = [
     number: "01",
     title: "Maternity Signature Grace",
     category: "New Life",
-    location: "Guzape Atelier · Abuja",
+    location: "Abuja, Nigeria",
     client: "Halima & Farouk",
     date: "Autumn 2026",
     image: "/images/client/weddings_3.webp",
     story:
-      "Captured in the quiet golden hour at our Guzape studio suite. We allowed thirty minutes of silence before taking the first exposure, giving Halima the space to breathe and connect with her unborn daughter.",
+      "Captured during the quiet golden hour in Abuja. We allowed thirty minutes of calm before taking the first exposure, giving Halima the space to breathe and connect with her unborn daughter.",
     craftNotes: {
       lens: "Nikkor 50mm f/1.2 S @ f/1.4",
       lighting: "Soft north-facing ambient daylight + silver reflector bounce",
@@ -55,12 +55,12 @@ const STORIES: StoryCard[] = [
     number: "02",
     title: "Unhurried Toddler Milestone",
     category: "Generations",
-    location: "Maitama Studio · Abuja",
+    location: "Abuja Commission",
     client: "The Al-Hassan Family",
     date: "Late Summer 2026",
     image: "/images/client/events_4.webp",
     story:
-      "We never ask children to perform or say cheese. Instead, we let three-year-old Zayd explore the studio props until his genuine wonder unfolded naturally. Real joy is captured, never rehearsed.",
+      "We never ask children to perform or say cheese. Instead, we let three-year-old Zayd explore and play naturally until his genuine wonder unfolded.",
     craftNotes: {
       lens: "Nikkor 85mm f/1.4G @ f/2.0",
       lighting: "Diffused beauty dish + continuous warm backlight",

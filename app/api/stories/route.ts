@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
       sessionSlug: `/sessions#${s.session_type}`,
       client: s.client_name || "Private Family",
       date: s.published_at ? new Date(s.published_at).toLocaleDateString("en-US", { month: "long", year: "numeric" }) : "Recent Archive",
-      location: "Private Studio Suite, Maitama, Abuja",
+      location: "Abuja, Nigeria",
       lightDetails: "Sculpted natural light and archival exposure",
       excerpt: s.body.slice(0, 200) + "...",
       quote: "Giving quiet moments the reverence they deserve.",
@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
       },
       image: s.featured_asset_id || "/images/client/events_1.jpg",
       imageAlt: s.title,
-      vintageSign: `Abuja Studio Suite · Archive No. ${String(idx + 1).padStart(4, "0")}`,
+      vintageSign: `Abuja Archive · Entry No. ${String(idx + 1).padStart(4, "0")}`,
     }));
 
     return NextResponse.json({

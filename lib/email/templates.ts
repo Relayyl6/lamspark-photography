@@ -77,7 +77,7 @@ const KANBAN_STAGE_COPY: Record<
     headlinePrefix: "YOUR SESSION IS ",
     headlineAccent: "CONFIRMED.",
     message:
-      "Everything is finalized on Osemene's schedule in Maitama, Abuja. We look forward to creating unhurried, timeless frames with you.",
+      "Everything is finalized on Osemene's schedule in Abuja, Nigeria. We look forward to creating unhurried, timeless frames with you.",
     subjectVerb: "Session confirmed on studio calendar",
   },
   shot: {
@@ -85,7 +85,7 @@ const KANBAN_STAGE_COPY: Record<
     headlinePrefix: "THAT WAS A ",
     headlineAccent: "WRAP.",
     message:
-      "What an honour photographing with you today. Your raw frames have been securely backed up into our Maitama editing suite for curation.",
+      "What an honour photographing with you today. Your raw frames have been securely backed up into our Abuja editing workflow for curation.",
     subjectVerb: "Shoot wrapped & frames backed up",
   },
   editing: {

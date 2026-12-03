@@ -112,7 +112,7 @@ export function HumanInbox() {
   const [simChannel, setSimChannel] = useState<"whatsapp" | "instagram">("whatsapp");
   const [simSender, setSimSender] = useState("Amina Bello");
   const [simPhone, setSimPhone] = useState("+234 803 123 4567");
-  const [simText, setSimText] = useState("Hello! I would love to book an unhurried toddler session in Maitama studio next week.");
+  const [simText, setSimText] = useState("Hello! I would love to book an unhurried toddler photoshoot in Abuja next week.");
   const [isSimulating, setIsSimulating] = useState(false);
 
   useEffect(() => {

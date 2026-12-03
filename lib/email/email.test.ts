@@ -24,7 +24,7 @@ async function main() {
     shootTimeSlot: "11:00 AM",
     rescheduleCount: 0,
     locationType: "studio",
-    locationDetail: "LamSparks Private Studio, Maitama, Abuja",
+    locationDetail: "Abuja, Nigeria (Arranged Session Location)",
     holdExpiresAt: "2026-12-04T10:00:00.000Z",
     closedReason: null,
     purposeText: "2nd Birthday Milestone Shoot",

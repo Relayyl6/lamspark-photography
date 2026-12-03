@@ -86,13 +86,13 @@ export function BentoCareSection() {
               Moments given space to breathe.
             </h3>
             <p className="font-body text-[11px] sm:text-xs lg:text-sm text-warm-white/80 leading-relaxed max-w-sm">
-              In our calm Maitama sanctuary or on location across Abuja. Ample time for changes, feeding, and quiet grace. We never rush a child.
+              In calm spaces coordinated around your comfort or on location across Abuja. Ample time for changes, feeding, and quiet grace. We never rush a child.
             </p>
 
             <div className="mt-3.5 sm:mt-6 flex flex-wrap items-center gap-2 sm:gap-3">
               <span className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/15 text-[10px] sm:text-[11px] font-body text-warm-white/90">
                 <MapPin className="w-3 h-3 text-gold-light" />
-                Maitama & Asokoro
+                Abuja · On-Location &amp; Custom Sets
               </span>
               <span className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/15 text-[10px] sm:text-[11px] font-body text-warm-white/90">
                 <Clock className="w-3 h-3 text-gold-light" />
@@ -116,7 +116,7 @@ export function BentoCareSection() {
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
                 </div>
                 <h5 className="font-display text-xs sm:text-sm font-medium">The Al-Hassan Portrait</h5>
-                <p className="text-[9px] text-warm-white/70 font-body">Maitama Private Session</p>
+                <p className="text-[9px] text-warm-white/70 font-body">Abuja Private Session</p>
               </div>
 
               {/* Photo Contact Sheet Strip */}

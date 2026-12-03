@@ -13,7 +13,7 @@ export const ATELIER_TESTIMONIALS: EditorialTestimonial[] = [
     id: "amina-toddler",
     index: "01",
     clientName: "Amina Al-Hassan",
-    roleOrLocation: "Toddler Luxury Session · Maitama, Abuja",
+    roleOrLocation: "Toddler Luxury Session · Abuja, Nigeria",
     headline: "Everything is Utterly Perfect!",
     quote: "From low-light shots to quiet intimate moments, this team never lets us down. Osemene has an extraordinary gift with children—our two-year-old was giggling without pressure, and the heirloom portraits on our wall bring tears to my eyes every day. Absolute game-changer!",
     avatarUrl: "/images/client/events_4.jpg",
@@ -33,7 +33,7 @@ export const ATELIER_TESTIMONIALS: EditorialTestimonial[] = [
     clientName: "Hadiza & Farouk Bello",
     roleOrLocation: "Newborn Archival Heirloom · Asokoro, Abuja",
     headline: "A Sanctuary for Memories.",
-    quote: "The Maitama studio was warm, serene, and entirely baby-led. Osemene paused whenever our daughter needed feeding or quiet comfort. You do not simply receive pictures from LamSparks; you receive museum-grade family heirlooms.",
+    quote: "The session environment was warm, serene, and entirely baby-led. Osemene paused whenever our daughter needed feeding or quiet comfort. You do not simply receive pictures from LamSparks; you receive museum-grade family heirlooms.",
     avatarUrl: "/images/client/events_3.jpg",
   },
   {

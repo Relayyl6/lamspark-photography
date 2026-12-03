@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = buildPageMetadata({
   title: "Photography Sessions & Collections (From ₦85,000)",
   description:
-    "Browse all LamSparks Photography sessions in Maitama, Abuja: Toddler & Children, Maternity, Newborn, Family, Executive Portraits, Events & Weddings — complete with inclusions, delivery timelines & transparent rates.",
+    "Browse all LamSparks Photography sessions in Abuja, Nigeria: Toddler & Children, Maternity, Newborn, Family, Executive Portraits, Events & Weddings — complete with inclusions, delivery timelines & transparent rates.",
   path: "/sessions",
   image: "/og/sessions.jpg",
   imageAlt: "LamSparks Photography Collections & Starting Rates · Abuja",

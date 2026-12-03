@@ -29,7 +29,7 @@ const DEFAULT_CONTENT: ConciergeContent = {
   phone: "+234 816 789 2044",
   email: "concierge@lamsparks.com",
   whatsapp: "+234 816 789 2044",
-  address: "Maitama Suite · Abuja, Nigeria",
+  address: "Abuja, Nigeria · On-Location & Arranged Sets",
   hours: "Tue – Sat: 9:00 AM – 6:30 PM (WAT)",
 };
 
@@ -213,7 +213,7 @@ export default function ContactPage() {
                   “Dignity, melanin tonal nuance, and memories that outlive us.”
                 </p>
                 <div className="pt-2 text-[10px] uppercase tracking-[0.16em] text-warm-white/70 font-body">
-                  MAITAMA SUITE · ABUJA, NIGERIA
+                  ABUJA, NIGERIA · BY APPOINTMENT
                 </div>
               </div>
             </div>

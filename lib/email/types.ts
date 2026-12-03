@@ -63,7 +63,7 @@ export const STUDIO_BUSINESS_INFO = {
   name: "LamSparks Photography",
   shortName: "LamSparks.",
   ownerName: "Osemene",
-  location: "Maitama Private Studio, FCT, Abuja, Nigeria",
+  location: "Abuja, FCT, Nigeria (On-Location & Arranged Sets)",
   shortLocation: "FCT, ABUJA",
   phone: "+234 813 084 7299",
   displayPhone: "08130847299",

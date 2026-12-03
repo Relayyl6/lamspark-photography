@@ -93,6 +93,7 @@ const GEMINI_MODELS_FALLBACK_CHAIN = [
   "gemini-3.5-flash",
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
+  "gemini-flash-lite-latest",
   "gemini-3.1-pro-preview",
   "gemini-pro-latest",
   "gemini-flash-latest",
@@ -108,23 +109,32 @@ function getApiKey(): string {
 
 /**
  * Universal Gemini API caller with automatic fallback across the model hierarchy
+ * and a hard wall-clock deadline cap across the entire chain.
  */
-export async function callGemini(contents: any[]): Promise<string> {
+export async function callGemini(contents: any[], totalBudgetMs: number = 9500): Promise<string> {
   const apiKey = getApiKey();
+  const startedAt = Date.now();
   let lastError: Error | null = null;
 
   for (const model of GEMINI_MODELS_FALLBACK_CHAIN) {
+    const remainingMs = totalBudgetMs - (Date.now() - startedAt);
+    if (remainingMs <= 400) break;
+
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
       const response = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
         body: JSON.stringify({
           contents,
           generationConfig: {
             temperature: 0.1,
           },
         }),
+        signal: AbortSignal.timeout(Math.min(5000, remainingMs)),
       });
 
       if (!response.ok) {
@@ -139,7 +149,7 @@ export async function callGemini(contents: any[]): Promise<string> {
       }
     } catch (err: unknown) {
       lastError = err instanceof Error ? err : new Error(String(err));
-      // Continue to next model in fallback chain
+      // Continue to next model in fallback chain within budget
     }
   }
 
@@ -395,16 +405,72 @@ Draft a short, elegant, warm response (2 to 4 sentences) for the studio team to 
  * Analyzes client inbound message and suggests a categorization label and summary.
  * Client NEVER talks to AI directly. Output is presented only to studio team in human inbox.
  */
+const STOP_OPT_OUT_REGEX =
+  /^(?:stop|unsubscribe)(?:\s+(?:all|messages|messaging|texts|sending(?:\s+me)?(?:\s+messages|\s+texts)?|please))*[.!]*$/i;
+
+const EXPLICIT_PHOTOGRAPHY_REGEX =
+  /\b(lamsparks|osemene|photoshoot|photo\s*shoot|photo\s*session|photography|photographer|portrait|portraits|maternity|newborn|toddler|family\s+(?:shoot|session|portrait)|wedding|weddings|traditional\s+marriage|bridal|pre[-\s]?wedding|event\s+coverage|headshot|headshots|editorial\s+shoot|birthday\s+shoot|motherhood\s+bundle|shoot\s+date|book\s+(?:a\s+)?(?:shoot|session)|booking\s+deposit|session\s+(?:rate|rates|price|package|packages)|retouch|retouching|edited\s+(?:gallery|pictures|photos)|outdoor\s+shoot|fidelity\s*bank|5601662438)\b/i;
+
+const NON_ACTIONABLE_REGEX =
+  /^(?:ok|okay|k|kk|oky|alright|alright\s+then|noted|cool|nice|fine|sure|yes|yeah|yep|no|nah|nope|tnks|tnx|thx|thanx|thanks|thank\s+you|thank\s+u|grateful|i\s+am\s+(?:so\s+)?grateful|noted\s+with\s+thanks|hi|hey|hello|heyy+|hii+|yo|sup|what'?s\s+up|how\s+far|good\s+(?:morning|afternoon|evening|night)|morning|afternoon|evening|amen|congrats|congratulations|wow|lol|lmao|haha+|explain\s+more|tell\s+me\s+more|now\*?|you'?re\s+welcome|no\s+worries|never\s+mind|ok\s+cool|okay\s+cool|alright\s+cool)[\s!.,👌👍🙏❤️🖤✨😊😂😍]*$/i;
+
+export function isStopOptOutMessage(text: string): boolean {
+  return STOP_OPT_OUT_REGEX.test(text.trim());
+}
+
+export function isNonActionableOrCasualMessage(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (isStopOptOutMessage(trimmed)) return false;
+  // Emoji / punctuation only
+  if (!/[a-z0-9]/i.test(trimmed)) return true;
+  if (NON_ACTIONABLE_REGEX.test(trimmed)) return true;
+  const words = trimmed.split(/\s+/);
+  // Short ambiguous 1-2 word messages without explicit photography terms
+  if (words.length <= 2 && !EXPLICIT_PHOTOGRAPHY_REGEX.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+export function hasExplicitPhotographySignal(text: string): boolean {
+  return EXPLICIT_PHOTOGRAPHY_REGEX.test(text);
+}
+
 /**
  * Background AI Helper 1: Inbox Triage & Business vs. Personal Classifier
- * Protects studio privacy: classifies whether an incoming message on WhatsApp/Instagram
- * is business-related (photography inquiry, deposit, booking, pricing) or personal
- * (friends, family, casual chit-chat, OTPs).
- *
- * Client NEVER talks to AI directly. Output is presented only to studio team in human inbox.
+ * Protects privacy: fails closed toward `personal` (`isBusiness: false`) unless there
+ * is clear photography/booking/deposit intent for LamSparks Photography.
  */
 export function triageInboundMessage(messageText: string): TriageResult {
-  const lower = messageText.toLowerCase().trim();
+  const trimmed = messageText.trim();
+  const lower = trimmed.toLowerCase();
+
+  // 0. Explicit STOP / Opt-Out
+  if (isStopOptOutMessage(trimmed)) {
+    return {
+      category: "automated",
+      isBusiness: false,
+      label: "spam",
+      confidence: 0.99,
+      suggestedAction: "Client opted out via STOP. Pause automation and respect opt-out.",
+      summary: "SMS/WhatsApp opt-out command (STOP).",
+      highlightAlert: "🛑 Opt-Out (STOP)",
+    };
+  }
+
+  // 0b. Pure acknowledgments, emojis, bare greetings & 1-2 word casual texts never trigger AI auto-replies
+  if (isNonActionableOrCasualMessage(trimmed)) {
+    return {
+      category: "personal",
+      isBusiness: false,
+      label: "personal",
+      confidence: 0.95,
+      suggestedAction: "Casual acknowledgment or short greeting without studio booking context.",
+      summary: "Casual message or acknowledgment — no automated reply needed.",
+      highlightAlert: "👤 Casual / No Reply",
+    };
+  }
 
   // 1. Automated System Notifications & OTPs
   if (
@@ -426,18 +492,12 @@ export function triageInboundMessage(messageText: string): TriageResult {
     };
   }
 
-  // 2. Deposit Submission & Payment Reporting
+  // 2. Deposit Submission & Payment Reporting (require deposit/transfer context, never random "alert")
   if (
-    lower.includes("paid") ||
-    lower.includes("transfer") ||
-    lower.includes("screenshot") ||
-    lower.includes("receipt") ||
-    lower.includes("fidelity") ||
-    lower.includes("deposit") ||
-    lower.includes("proof of payment") ||
-    lower.includes("sent the money") ||
-    lower.includes("payment made") ||
-    lower.includes("alert")
+    /\b(fidelity|5601662438|deposit|proof\s+of\s+payment|payment\s+proof|bank\s+transfer)\b/i.test(trimmed) ||
+    (/\b(paid|transfer|transferred|receipt|screenshot)\b/i.test(trimmed) &&
+      (/\b(shoot|session|booking|deposit|portrait|wedding|maternity|toddler|family|newborn|event|lamsparks|osemene)\b/i.test(trimmed) ||
+        trimmed.includes("[Bank Transfer Receipt")))
   ) {
     return {
       category: "business",
@@ -450,28 +510,19 @@ export function triageInboundMessage(messageText: string): TriageResult {
     };
   }
 
-  // 3. Price & Package Inquiries
+  // 3. Price & Package Inquiries (paired with photography/session context or clear studio pricing wording)
   if (
-    lower.includes("price") ||
-    lower.includes("pricing") ||
-    lower.includes("cost") ||
-    lower.includes("how much") ||
-    lower.includes("rate") ||
-    lower.includes("rates") ||
-    lower.includes("fee") ||
-    lower.includes("fees") ||
-    lower.includes("package") ||
-    lower.includes("packages") ||
-    lower.includes("quote") ||
-    lower.includes("budget")
+    (/\b(how\s+much|price|pricing|cost|rates?|fees?|packages?|quote)\b/i.test(trimmed) &&
+      (/\b(shoot|photoshoot|photo|session|portrait|wedding|maternity|toddler|family|newborn|headshot|event|coverage|birthday|outfit|outfits|lamsparks|osemene)\b/i.test(trimmed) ||
+        /\bpackage\b/i.test(trimmed)))
   ) {
     return {
       category: "business",
       isBusiness: true,
       label: "price_question",
       confidence: 0.93,
-      suggestedAction: "Direct client to two-step estimate builder or share catalog starting rates.",
-      summary: "Client inquiring about package pricing and fees.",
+      suggestedAction: "Direct client to booking estimator or share catalog starting rates.",
+      summary: "Client inquiring about photography package pricing and fees.",
       highlightAlert: "💰 Pricing Inquiry",
     };
   }
@@ -644,15 +695,15 @@ export function triageInboundMessage(messageText: string): TriageResult {
     };
   }
 
-  // 10. Default General Inquiry
+  // 10. Default Fail-Closed (NEVER assume ambiguous non-photography messages are clients)
   return {
-    category: "business",
-    isBusiness: true,
-    label: "session_inquiry",
-    confidence: 0.75,
-    suggestedAction: "Review session specifics and guide through personal booking journey.",
-    summary: "General enquiry about photography sessions and availability.",
-    highlightAlert: "📸 General Inquiry",
+    category: "personal",
+    isBusiness: false,
+    label: "personal",
+    confidence: 0.72,
+    suggestedAction: "No explicit photography or booking context detected. Kept out of automated client replies.",
+    summary: "Non-studio or ambiguous chat — skipped from automated sales replies.",
+    highlightAlert: "👤 Personal / Filtered",
   };
 }
 
@@ -671,29 +722,42 @@ export const CLASSIFICATION_ENSEMBLE_MODELS = [
 ];
 
 export async function classifyInboundMessageWithMultiAI(
-  messageText: string
+  messageText: string,
+  recentHistory?: Array<{ direction: string; body: string }>
 ): Promise<TriageResult> {
   const cleanText = messageText.trim();
-  if (!cleanText) {
-    return triageInboundMessage("");
+  if (!cleanText || isStopOptOutMessage(cleanText) || isNonActionableOrCasualMessage(cleanText)) {
+    return triageInboundMessage(cleanText);
   }
 
-  const prompt = `You are an expert message classifier for LamSparks Photography (a luxury studio in Abuja, Nigeria).
-Classify this WhatsApp/Instagram message received on the studio line:
+  const historyBlock =
+    recentHistory && recentHistory.length > 0
+      ? `\nRecent conversation context:\n${recentHistory
+          .slice(-4)
+          .map((h) => `- ${h.direction === "outbound" ? "PhoneOwner" : "Contact"}: "${h.body.slice(0, 140)}"`)
+          .join("\n")}\n`
+      : "";
+
+  const prompt = `You are a STRICT privacy-first message classifier for Osemene (founder of LamSparks Photography in Abuja, Nigeria).
+CRITICAL CONTEXT: Osemene connects her everyday personal WhatsApp number. Most incoming chats are from personal friends, family, random acquaintances, or unrelated online vendors/declutter businesses — NOT photography clients.
+${historyBlock}
+Classify this newly received WhatsApp/Instagram message:
 "${cleanText}"
 
+STRICT RULES (FAIL CLOSED TOWARD "personal"):
+- Mark "category": "business" and "isBusiness": true ONLY IF the message (or immediate prior booking thread) EXPLICITLY discusses photography, photoshoots, portraits, weddings, event coverage, session packages/pricing, booking/rescheduling a shoot date, photo editing/delivery, or paying a photoshoot deposit.
+- Mark "category": "personal" and "isBusiness": false for ANYTHING unrelated or ambiguous: polite acknowledgments ("Thanks", "Ok", "Alright", "I am so grateful"), shopping/decluttering/errand chats, location banter ("Am in Benin"), meta-testing talk ("testing it", "not Maitama", "no studio space"), casual conversation, or greetings without explicit photoshoot intent. NEVER guess a short or vague message is a client inquiry.
+- Mark "category": "automated" and "isBusiness": false for OTPs, bank/security codes, system notifications, or STOP opt-outs.
+
 Determine:
-1. category:
-   - "business" for studio client inquiries (portrait, maternity, wedding, editorial sessions, pricing/rates, shoot bookings, slot availability, rescheduling, bank transfer deposits/receipts, client complaints, referrals).
-   - "personal" for friends, family, personal reminders, casual chit-chat (e.g. mom, brother, dinner, groceries, lunch, FIFA, hanging out, casual greetings without studio intent).
-   - "automated" for bank OTPs, login verification codes, security alerts.
+1. category: "business" | "personal" | "automated"
 2. label: "session_inquiry" | "price_question" | "deposit_submission" | "rescheduling" | "complaint" | "referral" | "personal" | "spam"
-3. isBusiness: true if business, false if personal or automated
+3. isBusiness: boolean (true ONLY for explicit photography/booking business, otherwise false)
 4. confidence: number between 0 and 1
 5. reasoning: 1 concise sentence explaining your conclusion
 
 Respond ONLY in strict JSON:
-{"category": "...", "label": "...", "isBusiness": true, "confidence": 0.95, "reasoning": "..."}`;
+{"category": "personal", "label": "personal", "isBusiness": false, "confidence": 0.95, "reasoning": "..."}`;
 
   const apiKey = getApiKey();
   const votes: ModelVote[] = [];
@@ -701,14 +765,18 @@ Respond ONLY in strict JSON:
   // Query multiple actual Gemini models in parallel
   const calls = CLASSIFICATION_ENSEMBLE_MODELS.map(async (model) => {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
       const res = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { temperature: 0.1, maxOutputTokens: 200 },
         }),
+        signal: AbortSignal.timeout(7500),
       });
 
       if (!res.ok) return null;
@@ -719,10 +787,10 @@ Respond ONLY in strict JSON:
       const cleanJson = rawText.replace(/```json/g, "").replace(/```/g, "").trim();
       const parsed = JSON.parse(cleanJson);
 
-      const category = (parsed.category || "business").toLowerCase() as MessageCategory;
-      const isBusiness = parsed.isBusiness !== undefined ? !!parsed.isBusiness : category === "business";
+      const category = (parsed.category || "personal").toLowerCase() as MessageCategory;
+      const isBusiness = parsed.isBusiness !== undefined ? Boolean(parsed.isBusiness) && category === "business" : category === "business";
       const label = (parsed.label || (isBusiness ? "session_inquiry" : "personal")) as MessageTriageLabel;
-      const confidence = typeof parsed.confidence === "number" ? parsed.confidence : 0.9;
+      const confidence = typeof parsed.confidence === "number" ? parsed.confidence : 0.85;
       const reasoning = parsed.reasoning || "Classified by AI model.";
 
       return {
@@ -743,12 +811,12 @@ Respond ONLY in strict JSON:
     if (r) votes.push(r);
   }
 
-  // Graceful fallback to rule-based triage if network AI calls fail
+  // Graceful fallback to strict rule-based triage if network AI calls fail
   if (votes.length === 0) {
     return triageInboundMessage(cleanText);
   }
 
-  // Synthesize Smart Consensus from all model votes
+  // Synthesize Smart Consensus (FAIL CLOSED: require strict business majority & high confidence)
   let businessVotes = 0;
   let personalVotes = 0;
   let automatedVotes = 0;
@@ -759,12 +827,19 @@ Respond ONLY in strict JSON:
     else businessVotes++;
   }
 
+  const businessAvgConf =
+    businessVotes > 0
+      ? votes.filter((v) => v.category === "business").reduce((a, b) => a + b.confidence, 0) / businessVotes
+      : 0;
+
   const majorityCategory: MessageCategory =
-    personalVotes > businessVotes && personalVotes > automatedVotes
-      ? "personal"
-      : automatedVotes > businessVotes
+    automatedVotes >= businessVotes && automatedVotes > personalVotes
       ? "automated"
-      : "business";
+      : businessVotes > personalVotes &&
+        businessVotes > automatedVotes &&
+        (votes.length === 1 ? businessAvgConf >= 0.85 : businessVotes >= 2)
+      ? "business"
+      : "personal";
 
   const isBusiness = majorityCategory === "business";
   const agreeingVotes = votes.filter((v) => v.category === majorityCategory);
@@ -888,11 +963,13 @@ export async function generateStudioAutoReply(params: {
   const { getLiveSessionTypes } = await import("@/lib/catalog/live");
   const { getSiteUrl } = await import("@/lib/metadata");
 
-  const firstName =
-    (params.clientName || "")
-      .trim()
-      .split(/\s+/)[0]
-      ?.replace(/[^a-zA-Z'-]/g, "") || "there";
+  const nameParts = (params.clientName || "").trim().split(/\s+/).filter(Boolean);
+  const honorifics = /^(?:dr|mr|mrs|ms|miss|prof|engr|chief|pastor|alhaji|hajiya)\.?$/i;
+  const rawFirst =
+    nameParts.length >= 2 && honorifics.test(nameParts[0])
+      ? `${nameParts[0]} ${nameParts[1]}`
+      : nameParts[0] || "";
+  const firstName = rawFirst.replace(/[^a-zA-Z.'-\s]/g, "").trim() || "there";
   const siteUrl = getSiteUrl();
   const bookUrl = `${siteUrl}/book`;
 
@@ -914,11 +991,12 @@ export async function generateStudioAutoReply(params: {
     .map((h) => `${h.direction === "outbound" ? "LamSparks" : "Client"}: ${h.body}`)
     .join("\n");
 
-  const prompt = `You are LamSparks' automated concierge assistant on WhatsApp for Osemene's private portrait & event studio in Maitama, Abuja, Nigeria.
+  const prompt = `You are LamSparks' automated concierge assistant on WhatsApp for Osemene's photography brand in Abuja, Nigeria.
 Write ONE warm, concise WhatsApp reply (2 to 4 short sentences max, plain text, no markdown asterisks overload) directly to ${firstName}.
 
-STUDIO FACTS (NEVER invent rates or policies outside these facts):
-- Studio location: Maitama Suite, Abuja, Nigeria
+STUDIO FACTS (NEVER invent locations, addresses, rates, or policies outside these facts):
+- Service coverage: Abuja, Nigeria (on-location shoots, private residences, outdoor venues, events, and arranged spaces coordinated upon booking).
+- IMPORTANT LOCATION RULE: LamSparks does NOT operate a fixed physical studio space right now. NEVER mention Maitama, Maitama Suite, Guzape studio, or any walk-in studio address.
 - Working hours: 09:00 – 18:00 WAT (Monday – Saturday)
 - Booking & instant estimate portal: ${bookUrl}
 - Official Fidelity Bank account (only share if asking to pay deposit): ${OFFICIAL_STUDIO_BANK.accountName} · ${OFFICIAL_STUDIO_BANK.bankName} · ${OFFICIAL_STUDIO_BANK.accountNumber}
@@ -926,10 +1004,11 @@ ${sessionsSummary ? `- Live Session Starting Rates:\n${sessionsSummary}` : ""}
 
 STRICT RULES:
 1. Introduce yourself naturally if first contact, or answer directly if continuing a chat.
-2. NEVER say a bank deposit is confirmed or verified — if they sent a receipt/payment proof, say "Received! Osemene's team will manually verify it against our Fidelity Bank account and confirm your date shortly."
-3. If asking about prices/packages, quote the exact matching live rate(s) above and link them to ${bookUrl}.
-4. Always leave room for them to ask to speak directly with Osemene (the photographer/owner).
-5. Client intent detected: ${params.triage.label} (${params.triage.summary})
+2. NEVER promise or confirm that a specific date/time slot (e.g. "Saturday at 2pm") is open or booked — direct them to check live calendar slots at ${bookUrl} or say Osemene will confirm availability.
+3. NEVER say a bank deposit is confirmed or verified — if they sent a receipt/payment proof, say "Received! Osemene's team will manually verify it against our Fidelity Bank account and confirm your date shortly."
+4. If asking about prices/packages, quote the exact matching live rate(s) above and link them to ${bookUrl}.
+5. Always leave room for them to ask to speak directly with Osemene (the lead photographer/founder).
+6. Client intent detected: ${params.triage.label} (${params.triage.summary})
 
 ${historyLines ? `Recent conversation:\n${historyLines}\n` : ""}Latest client message: "${params.incomingText}"
 
@@ -947,13 +1026,13 @@ Reply text only:`;
 
   // Deterministic grounded fallback when Gemini is unavailable
   if (params.triage.label === "deposit_submission") {
-    return `Hello ${firstName}! Thank you for sending this through. Our studio team will verify your transfer against our ${OFFICIAL_STUDIO_BANK.bankName} account and confirm your booking shortly. Let me know if you'd like to speak directly with Osemene.`;
+    return `Hello ${firstName}! Thank you for sending this through. Our team will manually verify your transfer against our ${OFFICIAL_STUDIO_BANK.bankName} account and confirm your booking shortly. Let me know if you'd like to speak directly with Osemene.`;
   }
   if (params.triage.label === "rescheduling") {
-    return `Hello ${firstName}, we'd be happy to check studio availability for a new date. You can view open slots at ${bookUrl} or share your preferred date and time, and Osemene will confirm for you.`;
+    return `Hello ${firstName}, we'd be happy to help check calendar availability for a new date. You can view open slots at ${bookUrl} or share your preferred date and time, and Osemene will confirm for you.`;
   }
   if (params.triage.label === "complaint") {
     return `Hello ${firstName}, thank you for letting us know. I have flagged your message for Osemene right away so she can look into this personally and respond shortly.`;
   }
-  return `Hello ${firstName}, welcome to LamSparks Photography in Maitama, Abuja! You can explore collections, view live starting rates, and reserve your preferred shoot date anytime at ${bookUrl}. Reply here if you have any questions or would like to talk to Osemene.`;
+  return `Hello ${firstName}, welcome to LamSparks Photography in Abuja! You can explore collections, view live starting rates, and reserve your preferred shoot date anytime at ${bookUrl}. Reply here if you have any questions or would like to speak directly with Osemene.`;
 }

@@ -37,7 +37,7 @@ const MOBILE_SESSION_META: Record<
   traditional: {
     title: "Cultural Heritage & Nuptials",
     price: "From ₦250,000",
-    slot: "Aso-Oke & Haute Couture · Maitama Studio",
+    slot: "Aso-Oke & Haute Couture · Abuja, Nigeria",
     slug: "wedding",
   },
   events: {
@@ -49,7 +49,7 @@ const MOBILE_SESSION_META: Record<
   executive: {
     title: "Executive & Official Portraits",
     price: "From ₦85,000",
-    slot: "Mon, Wed & Fri · Private Maitama Studio",
+    slot: "Mon, Wed & Fri · Abuja On-Location",
     slug: "official-portrait",
   },
   lifestyle: {
@@ -61,7 +61,7 @@ const MOBILE_SESSION_META: Record<
   legacy: {
     title: "Family & Multi-Gen Portraits",
     price: "From ₦160,000",
-    slot: "Generations together · Maitama Studio Suite",
+    slot: "Generations together · Abuja Commissions",
     slug: "family",
   },
   atelier: {

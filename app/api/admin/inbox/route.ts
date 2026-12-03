@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
-import { triageInboundMessage, classifyInboundMessageWithMultiAI, generateStudioAutoReply } from "@/lib/ai/service";
+import { handleInboundMessage } from "@/lib/ai/studio-assistant";
 import { sendWhatsAppMessage } from "@/lib/integrations/whatsapp/baileys";
 import { sendInstagramMessage } from "@/lib/integrations/instagram/client";
 
@@ -133,21 +133,27 @@ export async function POST(req: NextRequest) {
         convId = newConv[0].id;
       }
 
-      // Multi-Model AI Consensus Triage
-      let triage = triageInboundMessage(message.trim());
-      let label = intent_tag;
-      let draft = "";
-      let category = "business";
-      let isBusiness = true;
-      try {
-        triage = await classifyInboundMessageWithMultiAI(message.trim());
-        label = label || triage.label;
-        draft = triage.suggestedAction || "";
-        category = triage.category;
-        isBusiness = triage.isBusiness;
-      } catch {
-        label = label || "session_inquiry";
-      }
+      // Run unified layered decision pipeline (fail-closed toward personal)
+      const histRows = await sql.query(
+        `SELECT direction, body FROM message WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 6`,
+        [convId]
+      );
+      const recentHistory = [...histRows].reverse().map((r) => ({
+        direction: String(r.direction || "inbound"),
+        body: String(r.body || ""),
+      }));
+      const decision = await handleInboundMessage({
+        text: message.trim(),
+        clientName: sender_name.trim(),
+        history: recentHistory,
+        state: { mode: convState === "human" ? "human" : "bot", botReplyTimes: [] },
+      });
+
+      const verdict = decision.assessment?.verdict || "personal";
+      const label = intent_tag || decision.intent || (verdict === "automated" ? "spam" : "personal");
+      const category = verdict === "business" ? "business" : verdict === "automated" ? "automated" : "personal";
+      const isBusiness = verdict === "business";
+      const draft = decision.reply ? `${decision.reason} | Draft: ${decision.reply}` : decision.reason;
 
       // Insert inbound message
       const inserted = await sql.query(
@@ -165,21 +171,16 @@ export async function POST(req: NextRequest) {
         [convId]
       );
 
-      // If in AI Mode and business inquiry, also generate & record AI response preview in thread
+      // Only preview an AI reply when decision policy explicitly permits auto_reply
       let aiReplyRow: any = null;
-      if (convState === "bot" && isBusiness) {
-        const aiReply = await generateStudioAutoReply({
-          clientName: sender_name.trim(),
-          incomingText: message.trim(),
-          triage,
-        });
+      if (decision.action === "auto_reply" && decision.reply) {
         const repRows = await sql.query(
           `INSERT INTO message (
             id, conversation_id, direction, body, sent_by, status, ai_label, category, is_business, created_at, updated_at
           ) VALUES (
             gen_random_uuid(), $1, 'outbound', $2, 'LamSparks AI Assistant', 'simulated', $3, 'business', true, NOW(), NOW()
           ) RETURNING *`,
-          [convId, aiReply, label]
+          [convId, decision.reply, label]
         );
         aiReplyRow = repRows[0] || null;
       }

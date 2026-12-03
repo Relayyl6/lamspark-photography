@@ -290,7 +290,7 @@ export function ContentCalendar() {
                     <span className="truncate">{dateStr}</span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-deep font-semibold text-[11px]">Maitama Studio</span>
+                    <span className="text-deep font-semibold text-[11px]">Abuja, Nigeria</span>
                     <button
                       type="button"
                       onClick={() => setItemToDelete(item)}

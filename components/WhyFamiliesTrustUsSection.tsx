@@ -21,7 +21,7 @@ export function WhyFamiliesTrustUsSection() {
       icon: Heart,
       value: "100%",
       label: "Unhurried Pace",
-      desc: "Only one family per half-day in our Abuja private studio. Zero rush, zero time pressure.",
+      desc: "Dedicated, unhurried time blocks for every commission across Abuja. Zero rush, zero time pressure.",
     },
     {
       icon: Star,

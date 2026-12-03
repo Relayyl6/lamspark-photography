@@ -43,7 +43,7 @@ export async function generateMetadata({ params }: SessionPageProps): Promise<Me
     return buildPageMetadata({
       title: "Session Details",
       description:
-        "Explore tailored portrait and event photography collections at LamSparks Photography Studio in Maitama, Abuja.",
+        "Explore tailored portrait and event photography collections with LamSparks Photography in Abuja, Nigeria.",
       path: `/sessions/${params.type}`,
       image: "/og/sessions.jpg",
     });
@@ -265,7 +265,7 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
                   {[
                     {
                       title: "1. Consultation & Date Selection",
-                      desc: "Submit your estimate request. We confirm date availability on our private Abuja studio calendar.",
+                      desc: "Submit your estimate request. We confirm date availability and coordinate your preferred Abuja location or shoot set.",
                     },
                     {
                       title: "2. Gentle Prep & Styling Guidance",
@@ -273,7 +273,7 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
                     },
                     {
                       title: "3. Session Day in Abuja",
-                      desc: "Relax in our private studio with refreshments, gentle music, and gentle guided direction.",
+                      desc: "Enjoy an unhurried, peaceful session tailored to your comfort with gentle guided direction.",
                     },
                     {
                       title: "4. Fine Art Retouching & Delivery",

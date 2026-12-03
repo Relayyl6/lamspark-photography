@@ -17,13 +17,13 @@ import { neon } from "@neondatabase/serverless";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "LamSparks Photography | Bespoke Portrait & Event Studio in Abuja",
+  title: "LamSparks Photography | Bespoke Portrait & Event Photography in Abuja",
   absoluteTitle: true,
   description:
-    "Private portrait & event studio in Maitama, Abuja by Osemene. Explore Toddler, Maternity, Newborn, Family, Executive & Wedding collections, view live calendar slots, and reserve your shoot online.",
+    "Bespoke portrait & event photography in Abuja, Nigeria by Osemene. Explore Toddler, Maternity, Newborn, Family, Executive & Wedding collections, view live calendar slots, and reserve your shoot online.",
   path: "/",
   image: "/og/home.jpg",
-  imageAlt: "LamSparks Photography · Bespoke Portrait & Event Studio in Abuja, Nigeria",
+  imageAlt: "LamSparks Photography · Bespoke Portrait & Event Photography in Abuja, Nigeria",
 });
 
 const sql = neon(process.env.DATABASE_URL!);
