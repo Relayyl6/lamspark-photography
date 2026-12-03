@@ -47,19 +47,19 @@ export function Nav() {
 
   return (
     <header
-      className={`fixed top-2.5 sm:top-4 inset-x-2.5 sm:inset-x-6 max-w-5xl mx-auto z-50 rounded-2xl sm:rounded-full border shadow-[0_12px_36px_rgba(20,16,13,0.08)] transition-colors duration-300 ${
+      className={`fixed top-2.5 sm:top-4 inset-x-2.5 sm:inset-x-6 max-w-5xl mx-auto z-50 rounded-full border shadow-[0_12px_36px_rgba(20,16,13,0.08)] transition-colors duration-300 ${
         mobileMenuOpen
           ? "bg-[#FAF8F5] border-[#E5DDD2]"
           : "bg-[#FAF8F5]/85 backdrop-blur-xl border-white/70"
       }`}
     >
-      <div className="px-3.5 sm:px-6 lg:px-8 h-[60px] sm:h-16 flex items-center justify-between gap-2.5 sm:gap-4">
+      <div className="px-4 sm:px-6 lg:px-8 h-[48px] sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* 1. Left Brand Wordmark */}
         <Link href="/" className="group flex flex-col justify-center shrink-0">
-          <span className="font-display text-xl sm:text-2xl lg:text-3xl tracking-tight text-deep font-semibold transition-colors group-hover:text-gold leading-none">
+          <span className="font-display text-lg sm:text-2xl lg:text-3xl tracking-tight text-deep font-semibold transition-colors group-hover:text-gold leading-none">
             LamSparks
           </span>
-          <span className="font-body text-[8.5px] sm:text-[9.5px] lg:text-[10px] uppercase tracking-[0.22em] text-muted mt-0.5 font-medium leading-none">
+          <span className="font-body text-[7.5px] sm:text-[9.5px] lg:text-[10px] uppercase tracking-[0.2em] text-muted mt-0.5 font-medium leading-none">
             Photography · Abuja
           </span>
         </Link>
@@ -187,7 +187,7 @@ export function Nav() {
 
       {/* 5. Mobile Drawer Menu */}
       {mobileMenuOpen && (
-        <div className="lg:hidden fixed left-2.5 right-2.5 top-[68px] sm:top-[85px] bottom-3 rounded-2xl z-50 bg-[#FAF8F5] border border-line overflow-y-auto px-4 sm:px-6 py-4 sm:py-6 pb-24 flex flex-col justify-between shadow-2xl animate-in fade-in duration-200">
+        <div className="lg:hidden fixed left-2.5 right-2.5 top-[70px] sm:top-[88px] bottom-3 rounded-3xl z-50 bg-[#FAF8F5] border border-line overflow-y-auto px-4 sm:px-6 py-4 sm:py-6 pb-24 flex flex-col justify-between shadow-2xl animate-in fade-in duration-200">
           <div className="space-y-3 sm:space-y-4">
             {/* Accordion 1: Sessions */}
             <div className="border-b border-line/60 pb-2.5 sm:pb-3">

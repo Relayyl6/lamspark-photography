@@ -719,14 +719,15 @@ export async function initWhatsApp(
 
             await sql.query(
               `INSERT INTO message (
-                id, conversation_id, direction, body, status, ai_label, ai_draft, category, is_business, created_at, updated_at
+                id, conversation_id, direction, body, sent_by, status, ai_label, ai_draft, category, is_business, created_at, updated_at
               ) VALUES (
-                gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW()
+                gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), NOW()
               )`,
               [
                 convId,
                 direction,
                 cleanBody,
+                direction === "outbound" ? "Osemene (WhatsApp)" : null,
                 direction === "outbound" ? "sent" : "delivered",
                 label,
                 draft,

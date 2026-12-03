@@ -201,16 +201,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "conversationId and text are required" }, { status: 400 });
     }
 
+    // Inherit conversation's latest inbound classification so manual replies to personal contacts never turn them into leads
+    const latestInbound = await sql.query(
+      `SELECT category, is_business, ai_label
+       FROM message
+       WHERE conversation_id = $1 AND direction = 'inbound'
+       ORDER BY created_at DESC LIMIT 1`,
+      [conversationId]
+    );
+    const outCategory = latestInbound[0]?.category || "personal";
+    const outIsBusiness = latestInbound[0] ? Boolean(latestInbound[0].is_business) : false;
+    const outLabel = latestInbound[0]?.ai_label || "personal";
+
     // Save outbound message to DB
     const inserted = await sql.query(
       `INSERT INTO message (
-        id, conversation_id, direction, body, sent_by, status, created_at, updated_at
+        id, conversation_id, direction, body, sent_by, status, category, is_business, ai_label, created_at, updated_at
       )
       VALUES (
-        gen_random_uuid(), $1, 'outbound', $2, $3, 'sent', NOW(), NOW()
+        gen_random_uuid(), $1, 'outbound', $2, $3, 'sent', $4, $5, $6, NOW(), NOW()
       )
       RETURNING *`,
-      [conversationId, text.trim(), admin.name]
+      [conversationId, text.trim(), admin.name, outCategory, outIsBusiness, outLabel]
     );
 
     // Update conversation timestamp & set to human takeover

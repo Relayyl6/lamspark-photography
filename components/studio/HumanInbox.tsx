@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   Inbox,
@@ -50,9 +50,29 @@ interface ConversationItem {
   whatsapp: string;
   channel: string;
   hostAccount?: string | null;
-  state: "bot" | "human";
+  state: "bot" | "human" | "paused";
   lastInboundAt?: string;
   messages: MessageItem[];
+}
+
+function getLatestInboundMessage(conv?: ConversationItem | null): MessageItem | null {
+  if (!conv?.messages?.length) return null;
+  for (let i = conv.messages.length - 1; i >= 0; i--) {
+    if (conv.messages[i].direction === "inbound") return conv.messages[i];
+  }
+  return conv.messages[conv.messages.length - 1];
+}
+
+function isConversationPersonal(conv?: ConversationItem | null): boolean {
+  const ref = getLatestInboundMessage(conv);
+  if (!ref) return false;
+  return (
+    ref.category === "personal" ||
+    ref.category === "automated" ||
+    ref.is_business === false ||
+    ref.ai_label === "personal" ||
+    ref.ai_label === "spam"
+  );
 }
 
 type BaileysStatus = WhatsAppClientStatus;
@@ -71,7 +91,9 @@ export function HumanInbox() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -387,15 +409,20 @@ export function HumanInbox() {
       });
 
       if (res.ok) {
+        setErrorMessage(null);
         setReplyText("");
         setStatusMessage(
           `Message dispatched to ${activeConv.clientName} via ${activeConv.channel}!`
         );
         setTimeout(() => setStatusMessage(null), 4000);
         await loadInbox();
+      } else {
+        const errJson = await res.json().catch(() => ({}));
+        setErrorMessage(errJson.error || `Failed to send reply (HTTP ${res.status})`);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Send message error:", err);
+      setErrorMessage(err?.message || "Network error sending reply.");
     } finally {
       setIsSending(false);
     }
@@ -452,7 +479,36 @@ export function HumanInbox() {
     }
   }
 
-  const activeConv = conversations.find((c) => c.id === selectedConvId) || conversations[0];
+  const hostFilteredConversations = conversations.filter((conv) => {
+    if (activeHostOnly && waStatus.state === "connected" && waStatus.user?.phone) {
+      const cleanActive = waStatus.user.phone.replace(/\D/g, "");
+      const convHost = conv.hostAccount?.replace(/\D/g, "");
+      if (conv.channel?.toLowerCase() === "whatsapp" && convHost && convHost !== cleanActive) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const filteredConversations = hostFilteredConversations.filter((conv) => {
+    if (channelFilter !== "all" && conv.channel?.toLowerCase() !== channelFilter) return false;
+    const isPersonal = isConversationPersonal(conv);
+    if (triageFilter === "business" && isPersonal) return false;
+    if (triageFilter === "personal" && !isPersonal) return false;
+    return true;
+  });
+
+  const activeConv =
+    filteredConversations.find((c) => c.id === selectedConvId) ||
+    filteredConversations[0] ||
+    null;
+
+  // Start scrolled at the very bottom when opening or receiving new messages (no top-to-bottom jump)
+  useLayoutEffect(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [activeConv?.id, activeConv?.messages?.length]);
 
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
@@ -495,6 +551,18 @@ export function HumanInbox() {
         <div className="p-3 bg-emerald-100 text-emerald-800 rounded-xl border border-emerald-300 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
           <Check className="w-4 h-4 text-emerald-600" />
           <span>{statusMessage}</span>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="p-3 bg-rose-100 text-rose-800 rounded-xl border border-rose-300 text-xs font-semibold flex items-center justify-between gap-2 animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+          <button type="button" onClick={() => setErrorMessage(null)} className="text-rose-700 hover:text-rose-900">
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -581,7 +649,7 @@ export function HumanInbox() {
                   channelFilter === "all" ? "bg-deep text-warm-white shadow-xs" : "text-muted hover:text-deep"
                 }`}
               >
-                All ({conversations.length})
+                All ({hostFilteredConversations.length})
               </button>
               <button
                 type="button"
@@ -591,7 +659,7 @@ export function HumanInbox() {
                 }`}
               >
                 <MessageCircle className="w-3 h-3" />
-                <span>WA ({conversations.filter((c) => c.channel?.toLowerCase() === "whatsapp").length})</span>
+                <span>WA ({hostFilteredConversations.filter((c) => c.channel?.toLowerCase() === "whatsapp").length})</span>
               </button>
               <button
                 type="button"
@@ -601,7 +669,7 @@ export function HumanInbox() {
                 }`}
               >
                 <Instagram className="w-3 h-3" />
-                <span>IG ({conversations.filter((c) => c.channel?.toLowerCase() === "instagram").length})</span>
+                <span>IG ({hostFilteredConversations.filter((c) => c.channel?.toLowerCase() === "instagram").length})</span>
               </button>
             </div>
 
@@ -650,98 +718,85 @@ export function HumanInbox() {
               </div>
             )}
 
-            <div className="space-y-1.5 max-h-[520px] overflow-y-auto">
-              {conversations.length === 0 ? (
+            <div className="space-y-1.5 max-h-[560px] overflow-y-auto">
+              {filteredConversations.length === 0 ? (
                 <div className="p-8 text-center text-xs font-body text-muted space-y-2">
                   <MessageCircle className="w-8 h-8 text-gold/40 mx-auto" />
-                  <p className="font-semibold text-deep">No conversations yet</p>
+                  <p className="font-semibold text-deep">
+                    {conversations.length === 0 ? "No conversations yet" : "No chats match this filter"}
+                  </p>
                   <p className="text-[11px] text-brown/70 leading-relaxed">
-                    Live client inquiries sent to WhatsApp (+234 813 084 7299) or Instagram Direct will appear here instantly.
+                    {triageFilter === "business"
+                      ? "No studio booking leads right now. Non-photography chats are isolated under Personal / Filtered or All Chats."
+                      : "Live client inquiries sent to WhatsApp (+234 813 084 7299) or Instagram Direct will appear here."}
                   </p>
                 </div>
               ) : (
-                conversations
-                  .filter((conv) => {
-                    if (channelFilter !== "all" && conv.channel?.toLowerCase() !== channelFilter) return false;
+                filteredConversations.map((conv) => {
+                  const isSelected = conv.id === activeConv?.id;
+                  const isInstagram = conv.channel?.toLowerCase() === "instagram";
+                  const lastMsg = conv.messages && conv.messages.length > 0 ? conv.messages[conv.messages.length - 1] : null;
+                  const latestInbound = getLatestInboundMessage(conv);
+                  const isPersonal = isConversationPersonal(conv);
 
-                    const lastMsg = conv.messages && conv.messages.length > 0 ? conv.messages[conv.messages.length - 1] : null;
-                    const isPersonal = lastMsg?.category === "personal" || lastMsg?.is_business === false || lastMsg?.ai_label === "personal" || lastMsg?.ai_label === "spam";
-
-                    if (triageFilter === "business" && isPersonal) return false;
-                    if (triageFilter === "personal" && !isPersonal) return false;
-
-                    if (activeHostOnly && waStatus.state === "connected" && waStatus.user?.phone) {
-                      const cleanActive = waStatus.user.phone.replace(/\D/g, "");
-                      const convHost = conv.hostAccount?.replace(/\D/g, "");
-                      if (conv.channel?.toLowerCase() === "whatsapp" && convHost && convHost !== cleanActive) {
-                        return false;
-                      }
-                    }
-
-                    return true;
-                  })
-                  .map((conv) => {
-                    const isSelected = conv.id === activeConv?.id;
-                    const isInstagram = conv.channel?.toLowerCase() === "instagram";
-                    const lastMsg = conv.messages && conv.messages.length > 0 ? conv.messages[conv.messages.length - 1] : null;
-                    const isPersonal = lastMsg?.category === "personal" || lastMsg?.is_business === false || lastMsg?.ai_label === "personal";
-
-                    return (
-                      <button
-                        key={conv.id}
-                        onClick={() => setSelectedConvId(conv.id)}
-                        className={`w-full text-left p-3 rounded-xl transition-all border ${
-                          isSelected
-                            ? "bg-cream/80 border-gold shadow-xs"
-                            : "bg-warm-white hover:bg-cream/40 border-line/60"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <div className="flex items-center gap-1.5 truncate">
-                            {isInstagram ? (
-                              <Instagram className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                            ) : (
-                              <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            )}
-                            <h4 className="font-display text-sm font-semibold text-deep truncate">
-                              {conv.clientName}
-                            </h4>
-                            {isPersonal ? (
-                              <span className="text-[9px] bg-rose-50 text-rose-700 border border-rose-200 px-1 py-0.2 rounded-full font-bold">
-                                Personal
-                              </span>
-                            ) : lastMsg?.ai_label === "deposit_submission" ? (
-                              <span className="text-[9px] bg-emerald-50 text-emerald-800 border border-emerald-300 px-1 py-0.2 rounded-full font-bold">
-                                Deposit
-                              </span>
-                            ) : lastMsg?.ai_label === "price_question" ? (
-                              <span className="text-[9px] bg-amber-50 text-amber-800 border border-amber-300 px-1 py-0.2 rounded-full font-bold">
-                                Pricing
-                              </span>
-                            ) : null}
-                          </div>
-                          <span
-                            className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded-full font-bold ${
-                              conv.state === "human"
-                                ? "bg-amber-100 text-amber-900 border border-amber-300"
-                                : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            }`}
-                          >
-                            {conv.state === "human" ? "Human" : "AI Mode"}
-                          </span>
+                  return (
+                    <button
+                      key={conv.id}
+                      onClick={() => setSelectedConvId(conv.id)}
+                      className={`w-full text-left p-3 rounded-xl transition-all border ${
+                        isSelected
+                          ? "bg-cream/80 border-gold shadow-xs"
+                          : "bg-warm-white hover:bg-cream/40 border-line/60"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <div className="flex items-center gap-1.5 truncate">
+                          {isInstagram ? (
+                            <Instagram className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                          ) : (
+                            <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          )}
+                          <h4 className="font-display text-sm font-semibold text-deep truncate">
+                            {conv.clientName}
+                          </h4>
+                          {isPersonal ? (
+                            <span className="text-[9px] bg-rose-50 text-rose-700 border border-rose-200 px-1 py-0.2 rounded-full font-bold">
+                              Personal
+                            </span>
+                          ) : latestInbound?.ai_label === "deposit_submission" ? (
+                            <span className="text-[9px] bg-emerald-50 text-emerald-800 border border-emerald-300 px-1 py-0.2 rounded-full font-bold">
+                              Deposit
+                            </span>
+                          ) : latestInbound?.ai_label === "price_question" ? (
+                            <span className="text-[9px] bg-amber-50 text-amber-800 border border-amber-300 px-1 py-0.2 rounded-full font-bold">
+                              Pricing
+                            </span>
+                          ) : null}
                         </div>
+                        <span
+                          className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded-full font-bold ${
+                            conv.state === "paused"
+                              ? "bg-stone-100 text-stone-700 border border-stone-300"
+                              : conv.state === "human"
+                              ? "bg-amber-100 text-amber-900 border border-amber-300"
+                              : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          }`}
+                        >
+                          {conv.state === "paused" ? "Opted Out" : conv.state === "human" ? "Human" : "AI Mode"}
+                        </span>
+                      </div>
 
-                        <p className="font-body text-xs text-brown/80 line-clamp-1 mb-1">
-                          {lastMsg ? lastMsg.body : "No messages yet"}
-                        </p>
+                      <p className="font-body text-xs text-brown/80 line-clamp-1 mb-1">
+                        {lastMsg ? lastMsg.body : "No messages yet"}
+                      </p>
 
-                        <div className="flex items-center justify-between text-[10px] text-muted font-mono">
-                          <span>{conv.whatsapp}</span>
-                          <span className="capitalize">{conv.channel}</span>
-                        </div>
-                      </button>
-                    );
-                  })
+                      <div className="flex items-center justify-between text-[10px] text-muted font-mono">
+                        <span>{conv.whatsapp}</span>
+                        <span className="capitalize">{conv.channel}</span>
+                      </div>
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
@@ -771,19 +826,24 @@ export function HumanInbox() {
                   type="button"
                   onClick={() => handleToggleState(activeConv)}
                   className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all border ${
-                    activeConv.state === "human"
+                    activeConv.state === "human" || activeConv.state === "paused"
                       ? "bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200"
                       : "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
                   }`}
                 >
-                  {activeConv.state === "human"
+                  {activeConv.state === "paused"
+                    ? "Opted Out / Paused (Click to Resume AI)"
+                    : activeConv.state === "human"
                     ? "✓ Human Active (Click to Resume AI)"
                     : "Take Over Conversation"}
                 </button>
               </div>
 
-              {/* Messages Timeline */}
-              <div className="space-y-3 overflow-y-auto max-h-[260px] pr-2">
+              {/* Messages Timeline (always starts pinned at bottom on open/message update) */}
+              <div
+                ref={messagesContainerRef}
+                className="space-y-3 overflow-y-auto h-[340px] sm:h-[360px] pr-2"
+              >
                 {activeConv.messages.map((m) => (
                   <div
                     key={m.id}
@@ -792,7 +852,7 @@ export function HumanInbox() {
                     }`}
                   >
                     <div
-                      className={`max-w-[85%] p-3.5 rounded-2xl text-xs font-body leading-relaxed ${
+                      className={`max-w-[85%] p-3.5 rounded-2xl text-xs font-body leading-relaxed whitespace-pre-line ${
                         m.direction === "outbound"
                           ? "bg-deep text-warm-white rounded-br-none"
                           : "bg-cream text-deep border border-line rounded-bl-none"
@@ -801,7 +861,7 @@ export function HumanInbox() {
                       <p>{m.body}</p>
                     </div>
                     <span className="text-[10px] text-muted font-mono mt-1">
-                      {m.direction === "outbound" ? m.sent_by || "Studio Staff" : activeConv.clientName}
+                      {m.direction === "outbound" ? m.sent_by || "Osemene (WhatsApp)" : activeConv.clientName}
                     </span>
                   </div>
                 ))}
@@ -809,8 +869,8 @@ export function HumanInbox() {
 
               {/* AI Triage Card */}
               {(() => {
-                const lastInbound = [...activeConv.messages].reverse().find((m) => m.direction === "inbound");
-                const isPersonal = lastInbound?.category === "personal" || lastInbound?.is_business === false || lastInbound?.ai_label === "personal";
+                const lastInbound = getLatestInboundMessage(activeConv);
+                const isPersonal = isConversationPersonal(activeConv);
                 return (
                   <div className="p-3.5 bg-cream/70 rounded-xl border border-line space-y-2 text-xs font-body">
                     <div className="flex items-center justify-between">

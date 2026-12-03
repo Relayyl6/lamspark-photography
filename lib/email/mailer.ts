@@ -4,7 +4,6 @@ import { SESSION_TYPES } from "@/lib/catalog/seed";
 import { getLiveSessionTypes } from "@/lib/catalog/live";
 import { getSiteUrl } from "@/lib/metadata";
 import { buildBookingIcs } from "./ics";
-import { buildPrintableDocumentPage } from "./documents";
 import { renderBookingEmail, wrapOwnerCopyHtml } from "./templates";
 import type { BookingEmailContext, EmailPipelineEvent } from "./types";
 import { STUDIO_BUSINESS_INFO } from "./types";
@@ -267,14 +266,8 @@ export async function dispatchBookingEmail(
       }
     }
 
-    if (rendered.attachmentDoc) {
-      const printablePage = buildPrintableDocumentPage(ctx, rendered.attachmentDoc.kind);
-      attachments.push({
-        filename: rendered.attachmentDoc.filename,
-        content: printablePage,
-        contentType: "text/html; charset=utf-8",
-      });
-    }
+    // Note: Invoices & receipts are rendered directly inline inside the email body and linked via
+    // /api/booking/document (print/PDF view); raw .html attachments are omitted so Gmail never shows code scripts.
 
     // 1. Send to Client (if they entered a valid email in the booking flow)
     const clientEmail = ctx.client.email;

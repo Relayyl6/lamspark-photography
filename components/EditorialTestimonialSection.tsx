@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { ArrowRight, Award, Clock, Heart, Shield, Sparkles, Star } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { EditorialTestimonial } from "@/lib/testimonials-data";
 
@@ -12,26 +12,6 @@ export interface TrustStatItem {
   iconName?: string;
 }
 
-function renderStatIcon(iconName?: string) {
-  const key = (iconName || "").trim().toLowerCase();
-  const cls = "w-4 h-4 stroke-[1.75]";
-  switch (key) {
-    case "clock":
-      return <Clock className={cls} />;
-    case "award":
-      return <Award className={cls} />;
-    case "heart":
-      return <Heart className={cls} />;
-    case "star":
-      return <Star className={cls} />;
-    case "shield":
-      return <Shield className={cls} />;
-    case "sparkles":
-    default:
-      return <Sparkles className={cls} />;
-  }
-}
-
 interface EditorialTestimonialSectionProps {
   autoAdvanceInterval?: number; // ms, default 7500
   initialStats?: TrustStatItem[];
@@ -40,23 +20,17 @@ interface EditorialTestimonialSectionProps {
 
 export function EditorialTestimonialSection({
   autoAdvanceInterval = 7500,
-  initialStats,
   initialTestimonials,
 }: EditorialTestimonialSectionProps) {
   const hasInitialTestimonials =
     Array.isArray(initialTestimonials) && initialTestimonials.length > 0;
-  const hasInitialStats = Array.isArray(initialStats) && initialStats.length > 0;
 
   const [testimonials, setTestimonials] = useState<EditorialTestimonial[]>(
     hasInitialTestimonials ? initialTestimonials! : []
   );
-  const [stats, setStats] = useState<TrustStatItem[]>(
-    hasInitialStats ? initialStats! : []
-  );
   const [loading, setLoading] = useState(!hasInitialTestimonials);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
-  const [isTransitioning, setIsTransitioning] = useState(false);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   // Fetch live testimonials from Neon DB if not hydrated from SSR
@@ -73,22 +47,10 @@ export function EditorialTestimonialSection({
         .catch(() => {})
         .finally(() => setLoading(false));
     }
-
-    if (!hasInitialStats) {
-      fetch("/api/content?key=about_stats")
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success && Array.isArray(data.value) && data.value.length > 0) {
-            setStats(data.value);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [hasInitialTestimonials, hasInitialStats]);
+  }, [hasInitialTestimonials]);
 
   const current = testimonials[currentIndex] || null;
   const totalFormatted = Math.max(testimonials.length, 1).toString().padStart(2, "0");
-  const activeStat = stats.length > 0 ? stats[currentIndex % stats.length] : null;
   const displayIndex = current?.index || String(currentIndex + 1).padStart(2, "0");
 
   const goToNext = useCallback(() => {
@@ -157,7 +119,6 @@ export function EditorialTestimonialSection({
               <div className="h-4 w-32 bg-deep/15 rounded animate-pulse mb-2" />
               <div className="h-3 w-40 bg-muted/20 rounded animate-pulse" />
             </div>
-            <div className="mt-6 sm:mt-8 h-32 rounded-2xl bg-[#FAF7F2]/80 border border-[#E5DECF] animate-pulse" />
             <div className="flex items-center gap-4 mt-6 md:mt-auto pt-5">
               <div className="w-11 h-11 rounded-full bg-deep/10 animate-pulse" />
               <div className="flex -space-x-2">
@@ -219,40 +180,6 @@ export function EditorialTestimonialSection({
               </motion.div>
             </AnimatePresence>
           </div>
-
-          {/* Integrated Single Studio Trust Box (cycles with active testimonial, sourced from settings.about_stats) */}
-          <AnimatePresence mode="wait">
-            {activeStat && (
-              <motion.div
-                key={activeStat.label || (currentIndex % stats.length)}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                className="mt-6 sm:mt-8"
-              >
-                <div className="bg-[#FAF7F2]/95 border border-[#E5DECF] rounded-2xl p-4 sm:p-5 shadow-[0_6px_24px_rgba(26,20,16,0.04)] backdrop-blur-sm">
-                  <div className="flex items-start justify-between gap-2.5 mb-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-gold/15 border border-gold/25 flex items-center justify-center text-gold shrink-0">
-                      {renderStatIcon(activeStat.iconName)}
-                    </div>
-                    <span className="font-body text-[9px] uppercase tracking-[0.2em] text-deep/45 font-semibold pt-1">
-                      Approach · {String((currentIndex % stats.length) + 1).padStart(2, "0")}
-                    </span>
-                  </div>
-                  <div className="font-display text-2xl sm:text-3xl font-normal text-deep leading-none mb-1.5">
-                    {activeStat.value}
-                  </div>
-                  <h5 className="font-body text-[11px] uppercase tracking-[0.14em] font-bold text-deep/85 mb-1">
-                    {activeStat.label}
-                  </h5>
-                  <p className="font-body text-xs text-muted leading-relaxed">
-                    {activeStat.desc}
-                  </p>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
 
           {/* Action Trigger & Avatar Previews Cluster */}
           <div className="mt-6 md:mt-auto pt-5 flex items-center justify-between md:justify-start gap-4">

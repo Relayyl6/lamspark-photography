@@ -354,22 +354,17 @@ export function renderBookingEmail(
       return {
         subject: `Deposit Confirmed & Invoice: ${ctx.sessionTitle} · Ref ${ctx.referenceCode}`,
         icsMethod: "REQUEST",
-        attachmentDoc: {
-          filename: `LamSparks-Invoice-${ctx.referenceCode}.html`,
-          html: invoiceInner,
-          kind: "invoice",
-        },
         html: wrapAtelierEmail({
           eyebrow: "HOLD CONFIRMED · INVOICE ISSUED",
           headlinePrefix: "YOUR DEPOSIT IS ",
           headlineAccent: "CONFIRMED.",
-          introText: `Thank you ${firstName}! Your deposit for ${ctx.sessionTitle} (${slotSummary}) is confirmed and your date is permanently reserved on Osemene's private Abuja calendar. Your full itemised invoice is below.`,
+          introText: `Thank you ${firstName}! Your deposit for ${ctx.sessionTitle} (${slotSummary}) is confirmed and your date is permanently reserved on Osemene's Abuja calendar. Your full itemised invoice is below.`,
           ctx,
-          ctaLabel: "Manage Booking & Wardrobe Prep",
+          ctaLabel: "Open Printable Invoice / Booking",
           ctaHref: bookingUrl,
           extraHtml: invoiceInner,
         }),
-        text: `Deposit confirmed for ${ctx.sessionTitle} (${ctx.referenceCode}). Invoice attached. Manage booking: ${bookingUrl}`,
+        text: `Deposit confirmed for ${ctx.sessionTitle} (${ctx.referenceCode}). Manage booking & invoice: ${bookingUrl}`,
       };
     }
 
@@ -377,18 +372,13 @@ export function renderBookingEmail(
       const receiptInner = buildCrispFinancialDocumentInner(ctx, "receipt");
       return {
         subject: `Official Receipt: ${ctx.sessionTitle} Completed · Ref ${ctx.referenceCode}`,
-        attachmentDoc: {
-          filename: `LamSparks-Receipt-${ctx.referenceCode}.html`,
-          html: receiptInner,
-          kind: "receipt",
-        },
         html: wrapAtelierEmail({
           eyebrow: "OFFICIAL RECEIPT",
           headlinePrefix: "YOUR SESSION IS ",
           headlineAccent: "COMPLETE.",
-          introText: `Thank you for creating memories with LamSparks Photography, ${firstName}! Your session is complete and settled — find your Official Receipt attached below.`,
+          introText: `Thank you for creating memories with LamSparks Photography, ${firstName}! Your session is complete and settled — find your Official Receipt below.`,
           ctx,
-          ctaLabel: "View Booking Archive",
+          ctaLabel: "View Printable Receipt / Archive",
           ctaHref: bookingUrl,
           extraHtml: receiptInner,
         }),
@@ -405,7 +395,7 @@ export function renderBookingEmail(
         eyebrow: stageKey.replace(/_/g, " ").toUpperCase(),
         headlinePrefix: "BOOKING STATUS ",
         headlineAccent: "UPDATED.",
-        message: `Your ${ctx.sessionTitle} reservation (${ctx.referenceCode}) has progressed to the "${stageKey.replace(/_/g, " ")}" stage in our studio workflow.`,
+        message: `Your ${ctx.sessionTitle} reservation (${ctx.referenceCode}) has progressed to the "${stageKey.replace(/_/g, " ")}" stage in our workflow.`,
         subjectVerb: `Booking updated (${stageKey.replace(/_/g, " ")})`,
       };
 
@@ -423,23 +413,6 @@ export function renderBookingEmail(
           stageKey === "confirmed" || stageKey === "deposit_paid" || stageKey === "preparation"
             ? "REQUEST"
             : undefined,
-        ...(shouldIncludeReceipt
-          ? {
-              attachmentDoc: {
-                filename: `LamSparks-Receipt-${ctx.referenceCode}.html`,
-                html: docInner,
-                kind: "receipt" as const,
-              },
-            }
-          : shouldIncludeInvoice
-          ? {
-              attachmentDoc: {
-                filename: `LamSparks-Invoice-${ctx.referenceCode}.html`,
-                html: docInner,
-                kind: "invoice" as const,
-              },
-            }
-          : {}),
         html: wrapAtelierEmail({
           eyebrow: copy.eyebrow,
           headlinePrefix: copy.headlinePrefix,
