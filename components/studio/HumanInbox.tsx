@@ -503,12 +503,13 @@ export function HumanInbox() {
     filteredConversations[0] ||
     null;
 
-  // Start scrolled at the very bottom when opening or receiving new messages (no top-to-bottom jump)
+  // Start anchored natively at the bottom (flex-col-reverse origin = 0) on mount, tab change, and new messages
   useLayoutEffect(() => {
+    if (isLoading) return;
     const el = messagesContainerRef.current;
     if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [activeConv?.id, activeConv?.messages?.length]);
+    el.scrollTop = 0;
+  }, [isLoading, activeConv?.id, activeConv?.messages?.length]);
 
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
@@ -839,32 +840,34 @@ export function HumanInbox() {
                 </button>
               </div>
 
-              {/* Messages Timeline (always starts pinned at bottom on open/message update) */}
+              {/* Messages Timeline (flex-col-reverse anchors scroll natively at bottom from first paint) */}
               <div
                 ref={messagesContainerRef}
-                className="space-y-3 overflow-y-auto h-[340px] sm:h-[360px] pr-2"
+                className="flex flex-col-reverse overflow-y-auto h-[340px] sm:h-[360px] pr-2"
               >
-                {activeConv.messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`flex flex-col ${
-                      m.direction === "outbound" ? "items-end" : "items-start"
-                    }`}
-                  >
+                <div className="space-y-3">
+                  {activeConv.messages.map((m) => (
                     <div
-                      className={`max-w-[85%] p-3.5 rounded-2xl text-xs font-body leading-relaxed whitespace-pre-line ${
-                        m.direction === "outbound"
-                          ? "bg-deep text-warm-white rounded-br-none"
-                          : "bg-cream text-deep border border-line rounded-bl-none"
+                      key={m.id}
+                      className={`flex flex-col ${
+                        m.direction === "outbound" ? "items-end" : "items-start"
                       }`}
                     >
-                      <p>{m.body}</p>
+                      <div
+                        className={`max-w-[85%] p-3.5 rounded-2xl text-xs font-body leading-relaxed whitespace-pre-line ${
+                          m.direction === "outbound"
+                            ? "bg-deep text-warm-white rounded-br-none"
+                            : "bg-cream text-deep border border-line rounded-bl-none"
+                        }`}
+                      >
+                        <p>{m.body}</p>
+                      </div>
+                      <span className="text-[10px] text-muted font-mono mt-1">
+                        {m.direction === "outbound" ? m.sent_by || "Osemene (WhatsApp)" : activeConv.clientName}
+                      </span>
                     </div>
-                    <span className="text-[10px] text-muted font-mono mt-1">
-                      {m.direction === "outbound" ? m.sent_by || "Osemene (WhatsApp)" : activeConv.clientName}
-                    </span>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
 
               {/* AI Triage Card */}
