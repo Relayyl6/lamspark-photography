@@ -71,7 +71,7 @@ export const ASSISTANT_CONFIG = {
   personalScore: 0, // score <= this -> personal (no AI needed)
   autoReplyMinConfidence: 0.8,
   aiDeadlineMs: 9000, // hard cap on any AI step so webhooks never hang
-  maxReplyChars: 500,
+  maxReplyChars: 240,
 };
 
 export interface AssistantOptions extends Partial<typeof ASSISTANT_CONFIG> {
@@ -241,42 +241,42 @@ interface IntentPolicy {
 }
 
 const GENERIC = (c: ReplyCtx) =>
-  `Hello ${c.firstName}, welcome to LamSparks Photography in Abuja! You can explore collections, see live starting rates and reserve a shoot date at ${c.facts.bookUrl}. Reply here if you'd like to speak directly with Osemene.`;
+  `Hello ${c.firstName}, thanks for reaching out! You can see rates and book in Abuja at ${c.facts.bookUrl}, or reply to chat with Osemene.`;
 
 export const INTENT_POLICIES: Partial<Record<Intent, IntentPolicy>> = {
   price_question: {
     autonomy: "auto",
     useLLM: true,
     template: (c) =>
-      `Hello ${c.firstName}! You can see our live starting rates and build an instant estimate at ${c.facts.bookUrl}. Reply here if you'd like to speak with Osemene directly.`,
+      `Hello ${c.firstName}, you can view our live rates and get an instant quote at ${c.facts.bookUrl}. Reply here if you'd like to talk to Osemene.`,
   },
   session_inquiry: { autonomy: "auto", useLLM: true, template: GENERIC },
   location: {
     autonomy: "auto",
     template: (c) =>
-      `Hello ${c.firstName}! LamSparks shoots on location across Abuja (homes, outdoor venues and arranged spaces), so we come to you. Tell us your idea at ${c.facts.bookUrl} and Osemene will take it from there.`,
+      `Hello ${c.firstName}, we shoot on-location across Abuja (no fixed studio). Share your plan at ${c.facts.bookUrl} and Osemene will take it from there.`,
   },
   referral: {
     autonomy: "auto",
     template: (c) =>
-      `Hello ${c.firstName}, thank you for coming to us through a referral, it means a lot! You can see our collections and rates at ${c.facts.bookUrl}. Osemene is happy to chat directly too.`,
+      `Hello ${c.firstName}, thank you for coming via a referral! Check our packages at ${c.facts.bookUrl}, or let me know if you'd like to talk to Osemene.`,
   },
   deposit_submission: {
     autonomy: "auto",
     minConfidence: 0.85,
     template: (c) =>
-      `Hello ${c.firstName}! Thank you for sending this through. Our team will manually verify your transfer against our ${OFFICIAL_STUDIO_BANK.bankName} account and confirm your booking shortly.`,
+      `Hello ${c.firstName}, thank you for sending this. Our team will verify your transfer on ${OFFICIAL_STUDIO_BANK.bankName} and confirm your booking shortly.`,
   },
   availability: {
     autonomy: "draft",
     useLLM: true,
     template: (c) =>
-      `Hello ${c.firstName}, you can see live open dates at ${c.facts.bookUrl}. Osemene will confirm your preferred slot personally.`,
+      `Hello ${c.firstName}, you can view open dates at ${c.facts.bookUrl}. Osemene will confirm your slot personally.`,
   },
   rescheduling: {
     autonomy: "draft",
     template: (c) =>
-      `Hello ${c.firstName}, we'd be happy to look at a new date. Share your preferred day and time (or check ${c.facts.bookUrl}) and Osemene will confirm availability.`,
+      `Hello ${c.firstName}, share your new preferred day and time (or check ${c.facts.bookUrl}) and Osemene will confirm for you.`,
   },
   complaint: {
     autonomy: "escalate",
@@ -350,25 +350,26 @@ function buildPrompt(p: { intent: Intent; text: string; history: ChatTurn[]; fir
     .slice(-6)
     .map((h) => `${h.direction === "outbound" ? "LamSparks" : "Client"}: ${h.body}`)
     .join("\n");
-  return `You are LamSparks' WhatsApp concierge for Osemene's photography brand in Abuja, Nigeria.
-Write ONE warm, concise reply (2 to 4 short sentences, plain text) to ${p.firstName}.
+  return `You are LamSparks' WhatsApp concierge for Osemene in Abuja, Nigeria.
+Write ONE crisp, warm WhatsApp reply (MAX 1 to 2 very short sentences, under 200 characters, plain text) to ${p.firstName}.
+Match this brief style: "Hello ${p.firstName}, individual portraits start from ₦85,000. See packages and book at ${p.facts.bookUrl}, or reply to chat with Osemene."
 
 FACTS (never invent anything outside these):
 - On-location shoots across Abuja. There is NO fixed studio space or walk-in address. Never mention Maitama or any studio suite.
-- Hours: 09:00-18:00 WAT, Monday-Saturday
-- Booking and instant estimate: ${p.facts.bookUrl}
+- Hours: 09:00-18:00 WAT, Mon-Sat
+- Booking & rates: ${p.facts.bookUrl}
 ${p.facts.sessionsSummary ? `- Live starting rates:\n${p.facts.sessionsSummary}` : ""}
 
 RULES:
-1. Never say a date or slot is available or booked. Point to ${p.facts.bookUrl} or say Osemene will confirm.
-2. Never say a payment is confirmed or verified.
-3. Only quote rates listed above, exactly. Never share bank details.
-4. Leave room to speak with Osemene directly.
+1. Keep it ultra-brief — NO fluff, NO long intros. Max 220 characters.
+2. Never say a date/slot is available or booked. Point to ${p.facts.bookUrl} or Osemene.
+3. Never say a payment is confirmed or verified.
+4. Only quote exact rates listed above. Never share bank details.
 5. Detected intent: ${p.intent}
 
-${hist ? `Recent conversation:\n${hist}\n` : ""}Latest client message: "${p.text}"
+${hist ? `Recent chat:\n${hist}\n` : ""}Latest client message: "${p.text}"
 
-Reply text only:`;
+Short reply text only:`;
 }
 
 async function generateReply(

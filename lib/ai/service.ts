@@ -991,33 +991,31 @@ export async function generateStudioAutoReply(params: {
     .map((h) => `${h.direction === "outbound" ? "LamSparks" : "Client"}: ${h.body}`)
     .join("\n");
 
-  const prompt = `You are LamSparks' automated concierge assistant on WhatsApp for Osemene's photography brand in Abuja, Nigeria.
-Write ONE warm, concise WhatsApp reply (2 to 4 short sentences max, plain text, no markdown asterisks overload) directly to ${firstName}.
+  const prompt = `You are LamSparks' WhatsApp concierge for Osemene in Abuja, Nigeria.
+Write ONE crisp, warm WhatsApp reply (MAX 1 to 2 very short sentences, under 200 characters, plain text, no markdown) directly to ${firstName}.
 
 STUDIO FACTS (NEVER invent locations, addresses, rates, or policies outside these facts):
-- Service coverage: Abuja, Nigeria (on-location shoots, private residences, outdoor venues, events, and arranged spaces coordinated upon booking).
-- IMPORTANT LOCATION RULE: LamSparks does NOT operate a fixed physical studio space right now. NEVER mention Maitama, Maitama Suite, Guzape studio, or any walk-in studio address.
-- Working hours: 09:00 – 18:00 WAT (Monday – Saturday)
+- Service coverage: On-location shoots across Abuja (NO fixed studio space; never mention Maitama or any walk-in studio address).
+- Hours: 09:00 – 18:00 WAT (Mon–Sat)
 - Booking & instant estimate portal: ${bookUrl}
 - Official Fidelity Bank account (only share if asking to pay deposit): ${OFFICIAL_STUDIO_BANK.accountName} · ${OFFICIAL_STUDIO_BANK.bankName} · ${OFFICIAL_STUDIO_BANK.accountNumber}
 ${sessionsSummary ? `- Live Session Starting Rates:\n${sessionsSummary}` : ""}
 
 STRICT RULES:
-1. Introduce yourself naturally if first contact, or answer directly if continuing a chat.
-2. NEVER promise or confirm that a specific date/time slot (e.g. "Saturday at 2pm") is open or booked — direct them to check live calendar slots at ${bookUrl} or say Osemene will confirm availability.
-3. NEVER say a bank deposit is confirmed or verified — if they sent a receipt/payment proof, say "Received! Osemene's team will manually verify it against our Fidelity Bank account and confirm your date shortly."
-4. If asking about prices/packages, quote the exact matching live rate(s) above and link them to ${bookUrl}.
-5. Always leave room for them to ask to speak directly with Osemene (the lead photographer/founder).
-6. Client intent detected: ${params.triage.label} (${params.triage.summary})
+1. Keep it ultra-brief (under 200 characters), warm, and direct — no long intros or filler.
+2. NEVER promise a date/time slot is open or booked — point to ${bookUrl} or say Osemene will confirm.
+3. NEVER say a deposit is confirmed/verified — say our team will verify it on Fidelity Bank shortly.
+4. Quote exact matching live rate(s) if asked, and link ${bookUrl}.
+5. Client intent detected: ${params.triage.label}
 
-${historyLines ? `Recent conversation:\n${historyLines}\n` : ""}Latest client message: "${params.incomingText}"
+${historyLines ? `Recent chat:\n${historyLines}\n` : ""}Latest client message: "${params.incomingText}"
 
-Reply text only:`;
+Short reply text only:`;
 
   try {
     const reply = await callGemini([{ parts: [{ text: prompt }] }]);
     const cleaned = reply.trim().replace(/^["']|["']$/g, "");
-    if (cleaned.length >= 10) {
+    if (cleaned.length >= 10 && cleaned.length <= 240) {
       return cleaned;
     }
   } catch (err) {
@@ -1026,13 +1024,13 @@ Reply text only:`;
 
   // Deterministic grounded fallback when Gemini is unavailable
   if (params.triage.label === "deposit_submission") {
-    return `Hello ${firstName}! Thank you for sending this through. Our team will manually verify your transfer against our ${OFFICIAL_STUDIO_BANK.bankName} account and confirm your booking shortly. Let me know if you'd like to speak directly with Osemene.`;
+    return `Hello ${firstName}, thank you for sending this. Our team will verify your transfer on ${OFFICIAL_STUDIO_BANK.bankName} and confirm your booking shortly.`;
   }
   if (params.triage.label === "rescheduling") {
-    return `Hello ${firstName}, we'd be happy to help check calendar availability for a new date. You can view open slots at ${bookUrl} or share your preferred date and time, and Osemene will confirm for you.`;
+    return `Hello ${firstName}, share your new preferred day and time (or check ${bookUrl}) and Osemene will confirm for you.`;
   }
   if (params.triage.label === "complaint") {
-    return `Hello ${firstName}, thank you for letting us know. I have flagged your message for Osemene right away so she can look into this personally and respond shortly.`;
+    return `Hello ${firstName}, thank you for telling us. I've flagged this for Osemene so she can look into it personally and respond shortly.`;
   }
-  return `Hello ${firstName}, welcome to LamSparks Photography in Abuja! You can explore collections, view live starting rates, and reserve your preferred shoot date anytime at ${bookUrl}. Reply here if you have any questions or would like to speak directly with Osemene.`;
+  return `Hello ${firstName}, thanks for reaching out! See our rates and book in Abuja at ${bookUrl}, or reply to chat with Osemene.`;
 }
