@@ -4,7 +4,6 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { Nav } from "@/components/Nav";
 import { PhilosophyGallery } from "@/components/PhilosophyGallery";
-import { Footer } from "@/components/Footer";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -224,9 +223,6 @@ export default function ContactPage() {
 
       {/* Editorial Philosophy Horizontal Gallery */}
       <PhilosophyGallery initialPhotos={philosophyPhotos} />
-
-      {/* Editorial Footer */}
-      <Footer />
     </div>
   );
 }
