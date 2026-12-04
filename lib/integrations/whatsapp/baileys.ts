@@ -20,6 +20,28 @@ import makeWASocket, {
   normalizeMessageContent,
 } from "@whiskeysockets/baileys";
 
+export interface BaileysDiagnostics {
+  upsertBatches: number;
+  lastUpsertAt: string | null;
+  lastUpsertType: string | null;
+  ingestedCount: number;
+  lastIngestAt: string | null;
+  cipherStubCount: number;
+  lastError: string | null;
+  lastCloseReason: string | null;
+  wsIsOpen: boolean | null;
+  skipped: {
+    noMessage: number;
+    disallowedJid: number;
+    staleAppend: number;
+    noPhone: number;
+    emptyBody: number;
+    fromMeUnknown: number;
+    recentEcho: number;
+    deduped: number;
+  };
+}
+
 export interface BaileysStatus {
   state: "disconnected" | "connecting" | "qr_ready" | "connected";
   qrCodeDataUrl: string | null;
@@ -35,6 +57,7 @@ export interface BaileysStatus {
   statusDetail?: string | null;
   statusTone?: "info" | "success" | "warning" | "error";
   workerHost?: string;
+  diagnostics?: BaileysDiagnostics;
 }
 
 interface BaileysGlobal {
@@ -43,9 +66,35 @@ interface BaileysGlobal {
   isInitializing: boolean;
   reconnectTimer: NodeJS.Timeout | null;
   recentSentMessageIds: Set<string>;
+  recentSentMessages: Map<string, any>;
+  diagnostics: BaileysDiagnostics;
 }
 
 const g = globalThis as unknown as { __lamsparks_baileys?: BaileysGlobal };
+
+function createDefaultDiagnostics(): BaileysDiagnostics {
+  return {
+    upsertBatches: 0,
+    lastUpsertAt: null,
+    lastUpsertType: null,
+    ingestedCount: 0,
+    lastIngestAt: null,
+    cipherStubCount: 0,
+    lastError: null,
+    lastCloseReason: null,
+    wsIsOpen: null,
+    skipped: {
+      noMessage: 0,
+      disallowedJid: 0,
+      staleAppend: 0,
+      noPhone: 0,
+      emptyBody: 0,
+      fromMeUnknown: 0,
+      recentEcho: 0,
+      deduped: 0,
+    },
+  };
+}
 
 if (!g.__lamsparks_baileys) {
   g.__lamsparks_baileys = {
@@ -63,17 +112,36 @@ if (!g.__lamsparks_baileys) {
     isInitializing: false,
     reconnectTimer: null,
     recentSentMessageIds: new Set<string>(),
+    recentSentMessages: new Map<string, any>(),
+    diagnostics: createDefaultDiagnostics(),
   };
 }
 if (!g.__lamsparks_baileys.recentSentMessageIds) {
   g.__lamsparks_baileys.recentSentMessageIds = new Set<string>();
 }
+if (!g.__lamsparks_baileys.recentSentMessages) {
+  g.__lamsparks_baileys.recentSentMessages = new Map<string, any>();
+}
+if (!g.__lamsparks_baileys.diagnostics) {
+  g.__lamsparks_baileys.diagnostics = createDefaultDiagnostics();
+}
 
-function trackSentMessageId(msgId?: string | null) {
+function trackSentMessage(sentMsg?: any) {
+  const msgId = sentMsg?.key?.id;
   if (!msgId) return;
-  const set = g.__lamsparks_baileys!.recentSentMessageIds;
-  set.add(msgId);
-  setTimeout(() => set.delete(msgId), 5 * 60 * 1000);
+  const ref = g.__lamsparks_baileys!;
+  ref.recentSentMessageIds.add(msgId);
+  if (sentMsg?.message) {
+    ref.recentSentMessages.set(msgId, sentMsg.message);
+    if (ref.recentSentMessages.size > 100) {
+      const oldest = ref.recentSentMessages.keys().next().value;
+      if (oldest) ref.recentSentMessages.delete(oldest);
+    }
+  }
+  setTimeout(() => {
+    ref.recentSentMessageIds.delete(msgId);
+    ref.recentSentMessages.delete(msgId);
+  }, 5 * 60 * 1000);
 }
 
 function isDisallowedJid(jid: string): boolean {
@@ -127,15 +195,37 @@ function setStatusUpdate(
   patch: Partial<BaileysStatus>
 ) {
   const ref = g.__lamsparks_baileys!;
+  ref.diagnostics.wsIsOpen = typeof ref.sock?.ws?.isOpen === "boolean" ? ref.sock.ws.isOpen : null;
   ref.status = {
     ...ref.status,
     ...patch,
     workerHost: process.env.VERCEL ? "vercel" : process.env.RENDER ? "render" : "node",
+    diagnostics: ref.diagnostics,
   };
 }
 
 export function getWhatsAppStatus(): BaileysStatus {
-  return g.__lamsparks_baileys!.status;
+  const ref = g.__lamsparks_baileys!;
+  ref.diagnostics.wsIsOpen = typeof ref.sock?.ws?.isOpen === "boolean" ? ref.sock.ws.isOpen : null;
+  return {
+    ...ref.status,
+    diagnostics: ref.diagnostics,
+  };
+}
+
+/**
+ * Checks whether the active socket died silently (half-open/zombie) and triggers a clean reconnect if needed.
+ */
+export async function checkWhatsAppSocketHealth(): Promise<void> {
+  if (process.env.VERCEL) return;
+  const ref = g.__lamsparks_baileys!;
+  if (ref.status.state === "connected" && ref.sock?.ws && ref.sock.ws.isOpen === false && !ref.isInitializing) {
+    console.warn("[Baileys Health] Detected closed WebSocket while status was connected — reconnecting...");
+    ref.diagnostics.wsIsOpen = false;
+    ref.diagnostics.lastCloseReason = "Silent ws.isOpen === false detected by health check";
+    ref.sock = null;
+    await initWhatsApp({ isReconnect: true }).catch(() => {});
+  }
 }
 
 /**
@@ -230,7 +320,7 @@ export async function initWhatsApp(
 
     const { state, saveCreds, flushCreds, clearAuth } = authBundle;
     const { version } = await fetchLatestBaileysVersion();
-    const logger = pino({ level: "silent" });
+    const logger = pino({ level: "warn" });
 
     const sock = makeWASocket({
       version,
@@ -244,6 +334,12 @@ export async function initWhatsApp(
       syncFullHistory: false,
       markOnlineOnConnect: false,
       connectTimeoutMs: 30000,
+      getMessage: async (key: any) => {
+        if (key?.id && stateRef.recentSentMessages.has(key.id)) {
+          return stateRef.recentSentMessages.get(key.id);
+        }
+        return undefined;
+      },
     });
 
     stateRef.sock = sock;
@@ -343,6 +439,7 @@ export async function initWhatsApp(
         const errObj = lastDisconnect?.error as any;
         const statusCode: number | undefined = errObj?.output?.statusCode;
         const errMessage: string = errObj?.message || "Connection closed";
+        stateRef.diagnostics.lastCloseReason = `${statusCode || "closed"}: ${errMessage} (${new Date().toISOString()})`;
 
         const isRestartRequired =
           statusCode === DisconnectReason.restartRequired || statusCode === 515;
@@ -457,109 +554,148 @@ export async function initWhatsApp(
 
     // Inbound & Self-Chat Messages Handler (handles @lid, ephemeral, viewOnce, status block, and AI Auto-Reply)
     sock.ev.on("messages.upsert", async ({ messages, type }: any) => {
+      stateRef.diagnostics.upsertBatches += 1;
+      stateRef.diagnostics.lastUpsertAt = new Date().toISOString();
+      stateRef.diagnostics.lastUpsertType = String(type || "unknown");
+
       if (type !== "notify" && type !== "append") return;
 
       const sql = neon(process.env.DATABASE_URL!);
 
       for (const m of messages) {
-        if (!m.message) continue;
-        if (m.key?.id && stateRef.recentSentMessageIds.has(m.key.id)) continue;
+        try {
+          if (m.messageStubType === 2) {
+            stateRef.diagnostics.cipherStubCount += 1;
+          }
+          if (!m.message) {
+            stateRef.diagnostics.skipped.noMessage += 1;
+            continue;
+          }
+          if (m.key?.id && stateRef.recentSentMessageIds.has(m.key.id)) {
+            stateRef.diagnostics.skipped.recentEcho += 1;
+            continue;
+          }
 
-        const rawJid = m.key.remoteJid || "";
-        if (isDisallowedJid(rawJid)) {
-          continue;
-        }
+          const rawJid = m.key.remoteJid || "";
+          if (isDisallowedJid(rawJid)) {
+            stateRef.diagnostics.skipped.disallowedJid += 1;
+            continue;
+          }
 
-        // For queued "append" bursts on reconnect, only ingest recent messages (<= 30 mins old)
-        const msgEpochSec = Number(m.messageTimestamp || 0);
-        if (type === "append" && msgEpochSec > 0) {
-          const ageSec = Math.floor(Date.now() / 1000) - msgEpochSec;
-          if (ageSec > 1800) continue;
-        }
-
-        // Resolve real WhatsApp phone number when Baileys v7 emits an @lid JID
-        let resolvedJid: string = m.key.remoteJidAlt || m.key.senderPn || rawJid;
-        if (isDisallowedJid(resolvedJid)) {
-          continue;
-        }
-        if (resolvedJid.endsWith("@lid")) {
-          const mappedPn = await sock.signalRepository?.lidMapping
-            ?.getPNForLID?.(resolvedJid)
-            .catch(() => null);
-          if (mappedPn) {
-            resolvedJid = mappedPn;
-          } else {
-            const lidNum = resolvedJid.split(":")[0].split("@")[0];
-            const lidRows = await sql
-              .query(`SELECT data FROM whatsapp_auth_session WHERE id = $1 LIMIT 1`, [
-                `lid-mapping-${lidNum}_reverse`,
-              ])
-              .catch(() => []);
-            if (lidRows[0]?.data) {
-              resolvedJid = `${String(lidRows[0].data).replace(/\D/g, "")}@s.whatsapp.net`;
+          // For queued "append" bursts on reconnect, ingest delayed deliveries up to 24h old (never AI-reply to append)
+          const rawTs = m.messageTimestamp;
+          const msgEpochSec =
+            typeof rawTs === "number"
+              ? rawTs
+              : Number(rawTs?.toNumber?.() ?? rawTs?.low ?? rawTs ?? 0);
+          if (type === "append" && msgEpochSec > 0) {
+            const ageSec = Math.floor(Date.now() / 1000) - msgEpochSec;
+            if (ageSec > 86400) {
+              stateRef.diagnostics.skipped.staleAppend += 1;
+              continue;
             }
           }
-        }
-        if (isDisallowedJid(resolvedJid)) {
-          continue;
-        }
 
-        const normalizedJid = jidNormalizedUser(resolvedJid);
-        const myPhoneDigits = (sock.user?.id || "").split(":")[0].split("@")[0].replace(/\D/g, "");
-        const myLidDigits = (state.creds.me?.lid || "").split(":")[0].split("@")[0].replace(/\D/g, "");
-        const remoteDigits = normalizedJid.split("@")[0].replace(/\D/g, "");
-        const rawDigits = rawJid.split(":")[0].split("@")[0].replace(/\D/g, "");
-
-        // Strictly reject non-phone identifiers (prevents "+status" / system broadcasts ever creating clients)
-        const phoneDigits = /^\d{7,15}$/.test(remoteDigits)
-          ? remoteDigits
-          : /^\d{7,15}$/.test(rawDigits)
-          ? rawDigits
-          : "";
-        if (!phoneDigits) {
-          continue;
-        }
-
-        const isSelfChat =
-          (Boolean(myPhoneDigits) && (remoteDigits === myPhoneDigits || rawDigits === myPhoneDigits)) ||
-          (Boolean(myLidDigits) && (remoteDigits === myLidDigits || rawDigits === myLidDigits));
-
-        // Unwrap ephemeral, viewOnce, edited, and document caption wrappers
-        const unwrapped =
-          extractMessageContent(m.message) || normalizeMessageContent(m.message) || m.message;
-        const isImage = Boolean(unwrapped?.imageMessage);
-        let bodyText =
-          unwrapped?.conversation ||
-          unwrapped?.extendedTextMessage?.text ||
-          unwrapped?.imageMessage?.caption ||
-          unwrapped?.videoMessage?.caption ||
-          unwrapped?.documentWithCaptionMessage?.message?.documentMessage?.caption ||
-          unwrapped?.buttonsResponseMessage?.selectedDisplayText ||
-          unwrapped?.listResponseMessage?.title ||
-          "";
-
-        if (!bodyText.trim() && isImage) {
-          bodyText = "[Image Attachment]";
-        }
-
-        if (!bodyText.trim()) continue;
-
-        const cleanBody = bodyText.trim();
-        const formattedPhone = `+${phoneDigits}`;
-        const senderName = isSelfChat ? "Self Test (Studio Line)" : m.pushName || formattedPhone;
-        const hostPhone = myPhoneDigits ? `+${myPhoneDigits}` : "+2348130847299";
-
-        await withPhoneLock(formattedPhone, async () => {
-          try {
-            const client = await sql.query(
-              `SELECT id, name, whatsapp_e164, messaging_consent FROM client WHERE whatsapp_e164 = $1 LIMIT 1`,
-              [formattedPhone]
-            );
-
-            // Ignore outbound messages sent from phone to contacts not in studio inbox
-            if (m.key.fromMe && !isSelfChat && client.length === 0) {
-              return;
+          // Resolve real WhatsApp phone number when Baileys v7 emits an @lid JID
+          let resolvedJid: string = m.key.remoteJidAlt || m.key.senderPn || rawJid;
+          if (isDisallowedJid(resolvedJid)) {
+            stateRef.diagnostics.skipped.disallowedJid += 1;
+            continue;
+          }
+          if (resolvedJid.endsWith("@lid")) {
+            const mappedPn = await sock.signalRepository?.lidMapping
+              ?.getPNForLID?.(resolvedJid)
+              .catch(() => null);
+            if (mappedPn) {
+              resolvedJid = mappedPn;
+            } else {
+              const lidNum = resolvedJid.split(":")[0].split("@")[0];
+              const lidRows = await sql
+                .query(`SELECT data FROM whatsapp_auth_session WHERE id = $1 LIMIT 1`, [
+                  `lid-mapping-${lidNum}_reverse`,
+                ])
+                .catch(() => []);
+              if (lidRows[0]?.data) {
+                resolvedJid = `${String(lidRows[0].data).replace(/\D/g, "")}@s.whatsapp.net`;
+              }
             }
+          }
+          if (isDisallowedJid(resolvedJid)) {
+            stateRef.diagnostics.skipped.disallowedJid += 1;
+            continue;
+          }
+
+          const normalizedJid = jidNormalizedUser(resolvedJid);
+          const myPhoneDigits = (sock.user?.id || "").split(":")[0].split("@")[0].replace(/\D/g, "");
+          const myLidDigits = (state.creds.me?.lid || "").split(":")[0].split("@")[0].replace(/\D/g, "");
+          const remoteDigits = normalizedJid.split("@")[0].replace(/\D/g, "");
+          const rawDigits = rawJid.split(":")[0].split("@")[0].replace(/\D/g, "");
+
+          // Strictly reject non-phone identifiers (prevents "+status" / system broadcasts ever creating clients)
+          const phoneDigits = /^\d{7,15}$/.test(remoteDigits)
+            ? remoteDigits
+            : /^\d{7,15}$/.test(rawDigits)
+            ? rawDigits
+            : "";
+          if (!phoneDigits) {
+            stateRef.diagnostics.skipped.noPhone += 1;
+            continue;
+          }
+
+          const isSelfChat =
+            (Boolean(myPhoneDigits) && (remoteDigits === myPhoneDigits || rawDigits === myPhoneDigits)) ||
+            (Boolean(myLidDigits) && (remoteDigits === myLidDigits || rawDigits === myLidDigits));
+
+          // Unwrap ephemeral, viewOnce, edited, and document caption wrappers
+          const rawMsg =
+            m.message?.protocolMessage?.editedMessage ||
+            m.message?.editedMessage?.message ||
+            m.message;
+          const unwrapped =
+            extractMessageContent(rawMsg) || normalizeMessageContent(rawMsg) || rawMsg;
+          const isImage = Boolean(unwrapped?.imageMessage);
+          let bodyText =
+            unwrapped?.conversation ||
+            unwrapped?.extendedTextMessage?.text ||
+            unwrapped?.imageMessage?.caption ||
+            unwrapped?.videoMessage?.caption ||
+            unwrapped?.documentWithCaptionMessage?.message?.documentMessage?.caption ||
+            unwrapped?.documentMessage?.caption ||
+            unwrapped?.buttonsResponseMessage?.selectedDisplayText ||
+            unwrapped?.listResponseMessage?.title ||
+            "";
+
+          if (!bodyText.trim()) {
+            if (isImage) bodyText = "[Image Attachment]";
+            else if (unwrapped?.videoMessage) bodyText = "[Video Attachment]";
+            else if (unwrapped?.audioMessage) bodyText = "[Voice / Audio Note]";
+            else if (unwrapped?.documentMessage || unwrapped?.documentWithCaptionMessage) bodyText = "[Document Attachment]";
+            else if (unwrapped?.stickerMessage) bodyText = "[Sticker]";
+            else if (unwrapped?.locationMessage || unwrapped?.liveLocationMessage) bodyText = "[Location Shared]";
+          }
+
+          if (!bodyText.trim()) {
+            stateRef.diagnostics.skipped.emptyBody += 1;
+            continue;
+          }
+
+          const cleanBody = bodyText.trim();
+          const formattedPhone = `+${phoneDigits}`;
+          const senderName = isSelfChat ? "Self Test (Studio Line)" : m.pushName || formattedPhone;
+          const hostPhone = myPhoneDigits ? `+${myPhoneDigits}` : "+2348130847299";
+
+          await withPhoneLock(formattedPhone, async () => {
+            try {
+              const client = await sql.query(
+                `SELECT id, name, whatsapp_e164, messaging_consent FROM client WHERE whatsapp_e164 = $1 LIMIT 1`,
+                [formattedPhone]
+              );
+
+              // Ignore outbound messages sent from phone to contacts not in studio inbox
+              if (m.key.fromMe && !isSelfChat && client.length === 0) {
+                stateRef.diagnostics.skipped.fromMeUnknown += 1;
+                return;
+              }
 
             let clientId: string;
             let hasConsent = true;
@@ -615,7 +751,10 @@ export async function initWhatsApp(
               `SELECT id FROM message WHERE conversation_id = $1 AND body = $2 AND created_at > NOW() - INTERVAL '2 minutes' LIMIT 1`,
               [convId, cleanBody]
             );
-            if (dupe.length > 0) return;
+            if (dupe.length > 0) {
+              stateRef.diagnostics.skipped.deduped += 1;
+              return;
+            }
 
             const direction = m.key.fromMe && !isSelfChat ? "outbound" : "inbound";
 
@@ -744,6 +883,8 @@ export async function initWhatsApp(
             setStatusUpdate({
               statusDetail: `Last ${direction}: ${senderName} ("${cleanBody.slice(0, 28)}${cleanBody.length > 28 ? "…" : ""}")`,
             });
+            stateRef.diagnostics.ingestedCount += 1;
+            stateRef.diagnostics.lastIngestAt = new Date().toISOString();
 
             if (autoReplyText && !isOptOut) {
               try {
@@ -751,7 +892,7 @@ export async function initWhatsApp(
                   ? rawJid
                   : `${phoneDigits}@s.whatsapp.net`;
                 const sentMsg = await sock.sendMessage(replyTargetJid, { text: autoReplyText });
-                trackSentMessageId(sentMsg?.key?.id);
+                trackSentMessage(sentMsg);
 
                 await sql.query(
                   `INSERT INTO message (
@@ -768,14 +909,20 @@ export async function initWhatsApp(
                 );
 
                 console.log(`[Baileys AI Auto-Reply] Replied to ${senderName} (${formattedPhone})`);
-              } catch (aiErr) {
+              } catch (aiErr: any) {
+                stateRef.diagnostics.lastError = `AI Reply: ${aiErr?.message || String(aiErr)}`;
                 console.error("[Baileys AI Auto-Reply Error]", aiErr);
               }
             }
-          } catch (dbErr) {
+          } catch (dbErr: any) {
+            stateRef.diagnostics.lastError = `DB Ingest: ${dbErr?.message || String(dbErr)}`;
             console.error("[Baileys Inbound DB Ingest Error]", dbErr);
           }
         });
+        } catch (msgErr: any) {
+          stateRef.diagnostics.lastError = `Msg Parse: ${msgErr?.message || String(msgErr)}`;
+          console.error("[Baileys Upsert Parse Error]", msgErr);
+        }
       }
     });
 
@@ -834,7 +981,7 @@ function startOutboundQueueWorker() {
           if (!cleanNumber) continue;
           const jid = `${cleanNumber}@s.whatsapp.net`;
           const sentMsg = await stateRef.sock.sendMessage(jid, { text: String(row.body).trim() });
-          trackSentMessageId(sentMsg?.key?.id);
+          trackSentMessage(sentMsg);
           await sql.query(
             `UPDATE message SET status = 'sent', updated_at = NOW() WHERE id = $1`,
             [row.id]
@@ -877,7 +1024,7 @@ export async function sendWhatsAppMessage(recipientPhone: string, text: string):
   const jid = `${cleanNumber}@s.whatsapp.net`;
 
   const sentMsg = await stateRef.sock.sendMessage(jid, { text: text.trim() });
-  trackSentMessageId(sentMsg?.key?.id);
+  trackSentMessage(sentMsg);
   return true;
 }
 

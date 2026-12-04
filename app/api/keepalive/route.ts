@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { getWhatsAppStatus, getWhatsAppStatusAsync } from "@/lib/integrations/whatsapp/baileys";
+import {
+  checkWhatsAppSocketHealth,
+  getWhatsAppStatus,
+  getWhatsAppStatusAsync,
+} from "@/lib/integrations/whatsapp/baileys";
 import { syncInstagramInbox } from "@/lib/integrations/instagram/client";
 
 export const dynamic = "force-dynamic";
@@ -10,10 +14,14 @@ export async function HEAD() {
 
 export async function GET() {
   let whatsappState = "serverless_skipped";
+  let whatsappDiagnostics: Record<string, any> | null = null;
 
-  // Trigger persistent worker resume & IG sync without blocking the HTTP healthcheck response
+  // Trigger persistent worker resume, zombie-socket check & IG sync without blocking HTTP healthcheck response
   if (!process.env.VERCEL) {
-    whatsappState = getWhatsAppStatus().state;
+    const status = getWhatsAppStatus();
+    whatsappState = status.state;
+    whatsappDiagnostics = status.diagnostics || null;
+    void checkWhatsAppSocketHealth().catch(() => {});
     void getWhatsAppStatusAsync().catch(() => {});
     void syncInstagramInbox().catch(() => {});
   }
@@ -23,6 +31,7 @@ export async function GET() {
       status: "ok",
       service: "lamsparks-build-suite",
       whatsappState,
+      whatsappDiagnostics,
       timestamp: new Date().toISOString(),
       uptime: Math.round(process.uptime()),
     },
