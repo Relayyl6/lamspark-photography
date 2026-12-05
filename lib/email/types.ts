@@ -54,6 +54,7 @@ export type EmailPipelineEvent =
   | "agreed_to_price"
   | "deposit_reported"
   | "deposit_confirmed"
+  | "session_complete"
   | "rescheduled"
   | "cancelled"
   | "stage_updated"
@@ -63,7 +64,7 @@ export const STUDIO_BUSINESS_INFO = {
   name: "LamSparks Photography",
   shortName: "LamSparks.",
   ownerName: "Osemene",
-  location: "Abuja, FCT, Nigeria (On-Location & Arranged Sets)",
+  location: "Abuja, FCT, Nigeria (Rented studio space confirmed after booking · Home sessions across Abuja)",
   shortLocation: "FCT, ABUJA",
   phone: "+234 813 084 7299",
   displayPhone: "08130847299",
@@ -73,5 +74,5 @@ export const STUDIO_BUSINESS_INFO = {
   bankName: process.env.BANK_NAME || "Fidelity Bank",
   accountNumber: process.env.BANK_ACCOUNT_NUMBER || "5601662438",
   accountName: process.env.BANK_ACCOUNT_NAME || "Lamsparks Photography",
-  terms: "No refund after payment is made.",
+  terms: "70% deposit secures your session date (non-refundable). We do not release our raw files.",
 };

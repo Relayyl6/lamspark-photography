@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
 import { verifyDepositAccounting } from "@/lib/ai/service";
 import { dispatchBookingEmail } from "@/lib/email/mailer";
+import { syncLifecycleEmailsForEnquiry } from "@/lib/email/lifecycle";
 
 const sql = neon(process.env.DATABASE_URL!);
 
@@ -151,8 +152,12 @@ export async function PUT(req: NextRequest) {
         );
       }
 
-      // Send Deposit Confirmed + Crisp Invoice email to Client & Studio Owner
-      await dispatchBookingEmail(sql, "deposit_confirmed", { enquiryId });
+      // Send Deposit Confirmed + Crisp Invoice email idempotently via lifecycle email sync
+      await syncLifecycleEmailsForEnquiry(sql, {
+        enquiryId,
+        stage: "deposit_paid",
+        bookingId: updatedBooking[0]?.id || null,
+      });
 
       return NextResponse.json({
         success: true,

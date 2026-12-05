@@ -144,7 +144,7 @@ export async function loadBookingEmailContext(
       SESSION_TYPES[r.session_type as SessionTypeSlug];
     const sessionTitle = sessionMeta?.title || String(r.session_type || "Portrait Session");
 
-    const depositPercent = Number(r.estimate_deposit_percent) || (r.session_type === "maternity" || r.session_type === "motherhood-bundle" ? 50 : 70);
+    const depositPercent = Number(r.estimate_deposit_percent) || 70;
     const total = Number(r.estimate_total ?? answers.agreedPrice ?? 0);
     const depositAmount =
       r.estimate_deposit_amount != null
@@ -157,6 +157,23 @@ export async function loadBookingEmailContext(
 
     const rawLineItems =
       typeof r.line_items === "string" ? JSON.parse(r.line_items) : r.line_items || [];
+    const dayOfCharges = Array.isArray(answers.day_of_charges) ? answers.day_of_charges : [];
+    const combinedLineItems = [
+      ...(Array.isArray(rawLineItems) ? rawLineItems : []),
+      ...dayOfCharges.map((c: any) => ({
+        label: String(c.label || "Session Charge"),
+        detail: c.note ? String(c.note) : undefined,
+        amount: Number(c.amount) || 0,
+        category: "day_of_charge",
+      })),
+    ];
+
+    const resolvedLocationDetail =
+      r.location_detail ||
+      answers.locationDetail ||
+      ((r.location_type || answers.locationType) === "home" || (r.location_type || answers.locationType) === "outside"
+        ? "Home Session (Abuja)"
+        : "We rent a studio space for your session; exact location confirmed after booking.");
 
     return {
       enquiryId: r.enquiry_id,
@@ -171,7 +188,7 @@ export async function loadBookingEmailContext(
       shootTimeSlot: parsedSlot?.timeSlot || answers.timeSlot || null,
       rescheduleCount: Number(r.reschedule_count || 0),
       locationType: r.location_type || answers.locationType || "studio",
-      locationDetail: r.location_detail || STUDIO_BUSINESS_INFO.location,
+      locationDetail: resolvedLocationDetail,
       holdExpiresAt:
         r.booking_status === "held" ? new Date(holdAnchor + HOLD_DURATION_MS).toISOString() : null,
       closedReason: r.closed_reason || null,
@@ -190,7 +207,7 @@ export async function loadBookingEmailContext(
         depositPercent,
         depositAmount,
         balanceAmount,
-        lineItems: Array.isArray(rawLineItems) ? rawLineItems : [],
+        lineItems: combinedLineItems,
       },
       payment: {
         id: r.payment_id || null,
@@ -217,15 +234,19 @@ export async function dispatchBookingEmail(
   event: EmailPipelineEvent,
   lookup: { enquiryId?: string; bookingId?: string; referenceCode?: string },
   options?: { oldDateLabel?: string }
-): Promise<{ sentToClient: boolean; sentToOwner: boolean }> {
-  const result = { sentToClient: false, sentToOwner: false };
+): Promise<{ ok: boolean; sentToClient: boolean; sentToOwner: boolean; error?: string }> {
+  const result = { ok: false, sentToClient: false, sentToOwner: false, error: undefined as string | undefined };
 
   try {
     const smtp = getTransporter();
-    if (!smtp) return result;
+    if (!smtp) {
+      return { ...result, error: "SMTP credentials missing" };
+    }
 
     const ctx = await loadBookingEmailContext(sql, lookup);
-    if (!ctx) return result;
+    if (!ctx) {
+      return { ...result, error: "Booking context not found" };
+    }
 
     const fromName = (process.env.SMTP_FROM_NAME || STUDIO_BUSINESS_INFO.name).trim();
     const fromHeader = `"${fromName}" <${smtp.user}>`;
@@ -233,13 +254,14 @@ export async function dispatchBookingEmail(
     const siteUrl = getSiteUrl();
     const bookingUrl = `${siteUrl}/book?ref=${encodeURIComponent(ctx.referenceCode)}`;
 
-    // Only send emails for the 5 key transactional events; suppress everything else
+    // Allowed transactional & lifecycle events
     const ALLOWED_EVENTS: EmailPipelineEvent[] = [
       "hold_started",
       "hold_ended",
       "cancelled",
       "rescheduled",
       "deposit_confirmed",
+      "session_complete",
       "receipt_issued",
     ];
     if (!ALLOWED_EVENTS.includes(event)) {
@@ -266,11 +288,9 @@ export async function dispatchBookingEmail(
       }
     }
 
-    // Note: Invoices & receipts are rendered directly inline inside the email body and linked via
-    // /api/booking/document (print/PDF view); raw .html attachments are omitted so Gmail never shows code scripts.
-
     // 1. Send to Client (if they entered a valid email in the booking flow)
     const clientEmail = ctx.client.email;
+    let lastError: string | undefined;
     if (clientEmail && clientEmail.includes("@")) {
       try {
         await smtp.transporter.sendMail({
@@ -285,7 +305,8 @@ export async function dispatchBookingEmail(
         });
         result.sentToClient = true;
         console.log(`[Email Pipeline] Sent "${event}" to client ${clientEmail} (${ctx.referenceCode})`);
-      } catch (clientErr) {
+      } catch (clientErr: any) {
+        lastError = clientErr?.message || String(clientErr);
         console.error(`[Email Pipeline] Failed sending "${event}" to client ${clientEmail}:`, clientErr);
       }
     }
@@ -309,14 +330,28 @@ export async function dispatchBookingEmail(
         });
         result.sentToOwner = true;
         console.log(`[Email Pipeline] Sent "${event}" owner copy to ${ownerEmails.join(", ")} (${ctx.referenceCode})`);
-      } catch (ownerErr) {
+      } catch (ownerErr: any) {
+        if (!lastError) lastError = ownerErr?.message || String(ownerErr);
         console.error(`[Email Pipeline] Failed sending "${event}" owner alert:`, ownerErr);
       }
     }
 
+    const hadTarget = Boolean((clientEmail && clientEmail.includes("@")) || ownerEmails.length > 0);
+    if (!hadTarget) {
+      return { ...result, error: "No valid recipient email address" };
+    }
+    const clientNeeded = Boolean(clientEmail && clientEmail.includes("@"));
+    const ownerNeeded = ownerEmails.length > 0;
+    const allSucceeded = (!clientNeeded || result.sentToClient) && (!ownerNeeded || result.sentToOwner);
+    if (!allSucceeded && !result.sentToClient && !result.sentToOwner) {
+      return { ...result, ok: false, error: lastError || "Email provider send failed" };
+    }
+
+    result.ok = result.sentToClient || result.sentToOwner;
+    if (!result.ok && lastError) result.error = lastError;
     return result;
-  } catch (err) {
+  } catch (err: any) {
     console.error("[Email Pipeline Dispatch Error]", err);
-    return result;
+    return { ...result, ok: false, error: err?.message || String(err) };
   }
 }

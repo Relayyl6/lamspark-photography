@@ -12,6 +12,8 @@ import { BookingAnswers, SessionTypeSlug } from "@/lib/types";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { dispatchBookingEmail } from "@/lib/email/mailer";
 import { formatReadableDateWAT } from "@/lib/email/documents";
+import { getServerStudioConfig } from "@/lib/studio-config-server";
+import { computePrivacyFee, getFamilyTier, normalizeSlotKey } from "@/lib/studio-config";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -50,8 +52,9 @@ async function checkSlotConflict(
       return { conflict: true, reason: "Studio is closed on the selected date." };
     }
 
+    const normalizedTargetSlot = normalizeSlotKey(targetTimeSlot);
     const lockedSlot = (locks.lockedSlots || []).find(
-      (l: any) => l?.date === targetDate && l?.timeSlot === targetTimeSlot
+      (l: any) => l?.date === targetDate && normalizeSlotKey(l?.timeSlot) === normalizedTargetSlot
     );
     if (lockedSlot) {
       return {
@@ -83,7 +86,7 @@ async function checkSlotConflict(
     if (excludeEnquiryId && r.enquiry_id === excludeEnquiryId) continue;
     const ans = typeof r.answers === "string" ? JSON.parse(r.answers) : r.answers || {};
     const { date, timeSlot } = extractDateAndSlotWAT(r.shoot_start, ans);
-    if (date === targetDate && timeSlot === targetTimeSlot) {
+    if (date === targetDate && normalizeSlotKey(timeSlot) === normalizeSlotKey(targetTimeSlot)) {
       const label = r.status === "held" ? "temporarily held by another client" : "already booked";
       return {
         conflict: true,
@@ -271,13 +274,30 @@ export async function GET(req: NextRequest) {
           whatsapp: b.whatsapp,
           email: b.client_email,
         },
-        estimate: {
-          total: b.total || answers.agreedPrice || 0,
-          depositAmount: b.deposit_amount || Math.round((b.total || 0) * ((b.deposit_percent || 70) / 100)),
-          balanceAmount: b.balance_amount || Math.round((b.total || 0) * (1 - (b.deposit_percent || 70) / 100)),
-          depositPercent: b.deposit_percent || 70,
-          lineItems: typeof b.line_items === "string" ? JSON.parse(b.line_items) : b.line_items || [],
-        },
+        estimate: (() => {
+          const baseItems = typeof b.line_items === "string" ? JSON.parse(b.line_items) : b.line_items || [];
+          const dayOfCharges = Array.isArray(answers.day_of_charges) ? answers.day_of_charges : [];
+          const chargesSum = dayOfCharges.reduce((acc: number, c: any) => acc + (Number(c.amount) || 0), 0);
+          const pct = b.deposit_percent || 70;
+          const total = (b.total ?? answers.agreedPrice ?? 0) + (answers.chargesIncludedInTotal ? 0 : chargesSum);
+          const depositAmount = b.deposit_amount ?? Math.round((b.total ?? 0) * (pct / 100));
+          const balanceAmount = Math.max(0, total - (b.amount_recorded || depositAmount || 0));
+          return {
+            total,
+            depositAmount,
+            balanceAmount,
+            depositPercent: pct,
+            lineItems: [
+              ...(Array.isArray(baseItems) ? baseItems : []),
+              ...dayOfCharges.map((c: any) => ({
+                id: c.id,
+                label: c.label,
+                detail: c.note,
+                amount: Number(c.amount) || 0,
+              })),
+            ],
+          };
+        })(),
         answers,
         payment: {
           id: b.payment_id,
@@ -401,17 +421,19 @@ export async function POST(req: NextRequest) {
     const effectivePackageId = (body as any).packageId || answers?.packageId;
     const effectivePackageName = (body as any).packageName || answers?.packageName;
 
-    // 1. Calculate live estimate against Neon session overrides
-    const [livePackages, liveSessions] = await Promise.all([
+    // 1. Calculate live estimate against Neon session overrides & StudioConfig
+    const [livePackages, liveSessions, studioConfig] = await Promise.all([
       getLivePackages(sessionType),
       getLiveSessionTypes(),
+      getServerStudioConfig(sql),
     ]);
     const estimate = calculateEstimate(
       sessionType,
       answers || {},
       effectivePackageId,
       livePackages,
-      liveSessions[sessionType]
+      liveSessions[sessionType],
+      studioConfig
     );
 
     // Allow authenticated studio admins to supply an exact offline/negotiated rate or instant confirmation
@@ -479,10 +501,33 @@ export async function POST(req: NextRequest) {
       : "enquiry";
     const initialWaitingOn = isOfflineConfirmed || receiptUrl ? "us" : "client";
 
+    const familyTierInfo =
+      sessionType === "family" && answers?.peopleCount
+        ? getFamilyTier(Number(answers.peopleCount), studioConfig)
+        : null;
+    const privacyFee = computePrivacyFee(sessionType, answers?.privacyChoice, studioConfig);
+    const normalizedLocationType = answers?.locationType || "studio";
+    const resolvedLocationDetail =
+      normalizedLocationType === "home" || normalizedLocationType === "outside"
+        ? answers?.locationDetail?.trim() ||
+          (answers?.homeZone === "outside"
+            ? "Home Session (Outside Abuja — Quoted on request)"
+            : "Home Session (Within Abuja)")
+        : studioConfig.studioLocationNote;
+
     const normalizedAnswers = {
       ...answers,
       ...(effectivePackageId ? { packageId: effectivePackageId } : {}),
       ...(resolvedPackageName ? { packageName: resolvedPackageName } : {}),
+      ...(familyTierInfo ? { familyTier: familyTierInfo.tier, familyTierLabel: familyTierInfo.label } : {}),
+      privacyFee,
+      locationType: normalizedLocationType,
+      locationDetail: resolvedLocationDetail,
+      termsVersion: answers?.termsVersion || studioConfig.termsVersion,
+      termsAgreedAt: answers?.termsAgreedAt || new Date().toISOString(),
+      termsAgreedLabel:
+        answers?.termsAgreedLabel ||
+        `Agreed to ${estimate.depositPercent}% booking deposit and Terms v${studioConfig.termsVersion}`,
       agreedPrice: estimate.total,
       ...(effectiveDate ? { selectedDate: effectiveDate } : {}),
       ...(effectiveTimeSlot ? { timeSlot: effectiveTimeSlot } : {}),
@@ -531,7 +576,7 @@ export async function POST(req: NextRequest) {
       )
       VALUES (
         gen_random_uuid(), $1, $2, $3, $4, 
-        $5, $6, '2026.1', NOW() + INTERVAL '7 days', 
+        $5, $6, $7, NOW() + INTERVAL '7 days', 
         ${priceAgreed ? "NOW()" : "NULL"}, NOW(), NOW()
       )`,
       [
@@ -541,16 +586,13 @@ export async function POST(req: NextRequest) {
         estimate.depositPercent,
         estimate.depositAmount,
         estimate.balanceAmount,
+        studioConfig.termsVersion || "2026.12.v2",
       ]
     );
 
     // 5. Create held booking slot
     let bookingRecord = null;
     if (shootStart) {
-      const locationType = answers?.locationType || "studio";
-      const locationDetail =
-        locationType === "studio" ? "LamSparks Private Abuja Studio" : "Client Location / Outdoor";
-
       const bookingRows = await sql.query(
         `INSERT INTO booking (
           id, enquiry_id, shoot_start, shoot_end, location_type, location_detail,
@@ -565,8 +607,8 @@ export async function POST(req: NextRequest) {
           enquiry.id,
           shootStart,
           shootEnd || new Date(new Date(shootStart).getTime() + 90 * 60000).toISOString(),
-          locationType,
-          locationDetail,
+          normalizedLocationType,
+          resolvedLocationDetail,
           isOfflineConfirmed ? "confirmed" : "held",
         ]
       );

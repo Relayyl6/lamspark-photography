@@ -39,8 +39,8 @@ export function Nav() {
   const sessionLinks = [
     { href: "/sessions/toddler", label: "Toddler & Children", desc: "Ages 1–10, unhurried play, 0 stiff poses" },
     { href: "/sessions/maternity", label: "Maternity & Motherhood", desc: "Graceful expectant silhouettes & calm light" },
-    { href: "/sessions/motherhood-bundle", label: "Motherhood Signature Bundle", desc: "Maternity + Toddler package (-15% savings)" },
-    { href: "/weddings-and-events", label: "Weddings & Milestone Events", desc: "Ceremonies, dinners, and landmark celebrations" },
+    { href: "/sessions/motherhood-bundle", label: "Motherhood Signature Bundle", desc: "Maternity + Toddler showcase & 15% savings" },
+    { href: "/sessions/family", label: "Family Portraits", desc: "Generational studio or home sessions (2–15 people)" },
     { href: "/sessions/official-portrait", label: "Official Portraits & Headshots", desc: "Commanding, dignified portraits for leaders" },
     { href: "/sessions", label: "Browse All Sessions ↗", desc: "Explore the full session catalogue" },
   ];

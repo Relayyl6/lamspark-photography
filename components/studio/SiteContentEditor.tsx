@@ -104,7 +104,7 @@ const CONTENT_SCHEMA: ContentField[] = [
     label: "Concierge Email Address",
     section: "Direct Communication",
     description: "Official studio inquiry email",
-    defaultValue: "concierge@lamsparks.com",
+    defaultValue: "Lamsparksphotography@gmail.com",
   },
 ];
 
@@ -218,6 +218,9 @@ export function SiteContentEditor() {
   // Dynamic Array Collections
   const [wheelCards, setWheelCards] = useState<any[]>([]);
   const [testimonials, setTestimonials] = useState<any[]>([]);
+  const [pendingReviews, setPendingReviews] = useState<any[]>([]);
+  const [portfolioPhotos, setPortfolioPhotos] = useState<Array<{ id: string; src: string; caption?: string; category?: string }>>([]);
+  const [pickerCardIdx, setPickerCardIdx] = useState<number | null>(null);
   const [stories, setStories] = useState<any[]>([]);
   const [faqs, setFaqs] = useState<any[]>([]);
   const [stats, setStats] = useState<any[]>([]);
@@ -249,6 +252,34 @@ export function SiteContentEditor() {
       }
     }
     loadContent();
+
+    fetch("/api/admin/testimonials")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && Array.isArray(d.reviews)) {
+          setPendingReviews(d.reviews);
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/portfolio")
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.galleries)) {
+          const flat: Array<{ id: string; src: string; caption?: string; category?: string }> = [];
+          const seen = new Set<string>();
+          for (const g of d.galleries) {
+            for (const item of g.items || []) {
+              if (item?.src && !seen.has(item.src)) {
+                seen.add(item.src);
+                flat.push({ id: item.id, src: item.src, caption: item.caption, category: g.title });
+              }
+            }
+          }
+          setPortfolioPhotos(flat);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   async function saveItem(key: string, value: any) {
@@ -539,6 +570,49 @@ export function SiteContentEditor() {
                           setWheelCards(updated);
                         }}
                       />
+                      {portfolioPhotos.length > 0 && (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => setPickerCardIdx(pickerCardIdx === idx ? null : idx)}
+                            className="text-[11px] font-semibold text-gold hover:underline inline-flex items-center gap-1"
+                          >
+                            <ImageIcon className="w-3 h-3" />
+                            <span>
+                              {pickerCardIdx === idx ? "Hide Portfolio Photo Picker" : "Choose from Portfolio Photos"}
+                            </span>
+                          </button>
+                          {pickerCardIdx === idx && (
+                            <div className="mt-2 p-2 rounded-xl border border-line bg-warm-white max-h-44 overflow-y-auto grid grid-cols-4 gap-1.5">
+                              {portfolioPhotos.map((p) => {
+                                const alreadyUsed = wheelCards.some((c, cIdx) => cIdx !== idx && c.image === p.src);
+                                return (
+                                  <button
+                                    key={p.id}
+                                    type="button"
+                                    onClick={() => {
+                                      const updated = [...wheelCards];
+                                      updated[idx].image = p.src;
+                                      setWheelCards(updated);
+                                      setPickerCardIdx(null);
+                                    }}
+                                    className={`relative aspect-square rounded-lg overflow-hidden border ${
+                                      card.image === p.src
+                                        ? "border-gold ring-2 ring-gold"
+                                        : alreadyUsed
+                                        ? "border-amber-300 opacity-50"
+                                        : "border-line hover:border-gold"
+                                    }`}
+                                    title={alreadyUsed ? "Already used on another hero card" : p.caption || p.category}
+                                  >
+                                    <img src={p.src} alt={p.caption || ""} className="w-full h-full object-cover" />
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div>
                         <label className="text-[10px] uppercase text-muted font-semibold block">Link Href</label>
                         <input
@@ -609,6 +683,120 @@ export function SiteContentEditor() {
                   </button>
                 </div>
               </div>
+
+              {/* Pending / Submitted Client Reviews Moderation Queue */}
+              {pendingReviews.length > 0 && (
+                <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/60 border border-amber-300/70 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-display text-base text-deep font-semibold">
+                      Submitted Client Reviews ({pendingReviews.filter((r) => !r.active).length} Pending Approval)
+                    </h4>
+                    <span className="text-[11px] text-muted">
+                      Edit grammar/wording below before approving to publish on homepage Testimonials.
+                    </span>
+                  </div>
+                  <div className="space-y-3">
+                    {pendingReviews.map((rev, rIdx) => (
+                      <div key={rev.id} className="p-3.5 rounded-xl bg-warm-white border border-line space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded-full font-bold ${
+                            rev.active ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"
+                          }`}>
+                            {rev.active ? "Approved & Published" : "Pending Review"}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await fetch("/api/admin/testimonials", {
+                                  method: "PUT",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    id: rev.id,
+                                    firstName: rev.first_name,
+                                    sessionType: rev.session_type,
+                                    context: rev.context,
+                                    quote: rev.quote,
+                                    active: true,
+                                  }),
+                                });
+                                const d = await res.json();
+                                if (d.success) {
+                                  setPendingReviews((prev) => prev.map((x) => (x.id === rev.id ? { ...x, active: true } : x)));
+                                  const refreshed = await fetch("/api/admin/content").then((r) => r.json());
+                                  if (Array.isArray(refreshed.content?.site_testimonials)) {
+                                    setTestimonials(refreshed.content.site_testimonials);
+                                  }
+                                }
+                              }}
+                              className="px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-[11px]"
+                            >
+                              {rev.active ? "Save Changes" : "Approve & Publish"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await fetch(`/api/admin/testimonials?id=${encodeURIComponent(rev.id)}`, { method: "DELETE" });
+                                setPendingReviews((prev) => prev.filter((x) => x.id !== rev.id));
+                              }}
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                              title="Delete review"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            value={rev.first_name || ""}
+                            onChange={(e) => {
+                              const next = [...pendingReviews];
+                              next[rIdx] = { ...next[rIdx], first_name: e.target.value };
+                              setPendingReviews(next);
+                            }}
+                            placeholder="Client Name"
+                            className="px-2.5 py-1.5 rounded-lg border border-line bg-white font-semibold"
+                          />
+                          <input
+                            type="text"
+                            value={rev.session_type || ""}
+                            onChange={(e) => {
+                              const next = [...pendingReviews];
+                              next[rIdx] = { ...next[rIdx], session_type: e.target.value };
+                              setPendingReviews(next);
+                            }}
+                            placeholder="Review Title / Headline"
+                            className="px-2.5 py-1.5 rounded-lg border border-line bg-white"
+                          />
+                          <input
+                            type="text"
+                            value={rev.context || ""}
+                            onChange={(e) => {
+                              const next = [...pendingReviews];
+                              next[rIdx] = { ...next[rIdx], context: e.target.value };
+                              setPendingReviews(next);
+                            }}
+                            placeholder="Session / Location"
+                            className="px-2.5 py-1.5 rounded-lg border border-line bg-white"
+                          />
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={rev.quote || ""}
+                          onChange={(e) => {
+                            const next = [...pendingReviews];
+                            next[rIdx] = { ...next[rIdx], quote: e.target.value };
+                            setPendingReviews(next);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-line bg-white font-serif italic"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-4">
                 {testimonials.map((t, idx) => (

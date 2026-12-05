@@ -37,16 +37,17 @@ import { Nav } from "@/components/Nav";
 import { SESSION_TYPES, PACKAGES } from "@/lib/catalog/seed";
 import { calculateEstimate } from "@/lib/estimate/engine";
 import { BookingAnswers, EstimateResult, SessionTypeSlug } from "@/lib/types";
+import {
+  DEFAULT_STUDIO_CONFIG,
+  STANDARD_BOOKING_SLOTS,
+  StudioConfig,
+  findFamilyPackage,
+  getFamilyTier,
+  normalizeSlotKey,
+} from "@/lib/studio-config";
 
-// Standard LamSparks atelier shoot time slots
-const TIME_SLOTS = [
-  { id: "09:30 AM", label: "09:30 AM", period: "Morning" },
-  { id: "11:00 AM", label: "11:00 AM", period: "Morning" },
-  { id: "01:30 PM", label: "01:30 PM", period: "Afternoon" },
-  { id: "03:00 PM", label: "03:00 PM", period: "Afternoon" },
-  { id: "04:30 PM", label: "04:30 PM", period: "Afternoon" },
-  { id: "05:30 PM", label: "05:30 PM", period: "Evening (Golden Hour)" },
-];
+// Standard LamSparks atelier shoot time slots (10:00, 12:00, 14:00, 16:00 WAT)
+const TIME_SLOTS = STANDARD_BOOKING_SLOTS;
 
 // Live Kanban Pipeline milestones & stage configurations for client booking tracker
 const CLIENT_PIPELINE_STEPS = [
@@ -151,7 +152,7 @@ function pad(n: number): string {
 }
 
 function normalizeSlot(s: string): string {
-  return (s || "").trim().toUpperCase().replace(/^0/, "");
+  return normalizeSlotKey(s);
 }
 
 function normalizeDate(d: string): string {
@@ -242,9 +243,21 @@ function BookingWizard() {
   const [termsAgreed, setTermsAgreed] = useState(false);
   const [portfolioConsent, setPortfolioConsent] = useState(false);
 
-  // Dynamic packages & session overrides from DB
+  // Dynamic packages, session overrides & studio policy config from DB
   const [livePackages, setLivePackages] = useState(PACKAGES);
   const [liveSessions, setLiveSessions] = useState<Record<string, any>>(SESSION_TYPES);
+  const [studioConfig, setStudioConfig] = useState<StudioConfig>(DEFAULT_STUDIO_CONFIG);
+
+  // Brief v2 selections (Family group size, Studio vs Home, Privacy, Outfits text, Mood board)
+  const [peopleCount, setPeopleCount] = useState<number>(2);
+  const [familyLocationType, setFamilyLocationType] = useState<"studio" | "home">("studio");
+  const [homeZone, setHomeZone] = useState<"abuja" | "outside">("abuja");
+  const [homeAddress, setHomeAddress] = useState<string>("");
+  const [privacyChoice, setPrivacyChoice] = useState<"yes" | "no">("yes");
+  const [outfitsText, setOutfitsText] = useState<string>("");
+  const [moodBoardUrl, setMoodBoardUrl] = useState<string>("");
+  const [isUploadingMoodBoard, setIsUploadingMoodBoard] = useState<boolean>(false);
+  const [moodBoardError, setMoodBoardError] = useState<string | null>(null);
 
   // Live Calendar Availability state (for Step 3 & Reschedule Modal)
   const [bookedSlots, setBookedSlots] = useState<Array<{ date: string; timeSlot: string; status: string }>>([]);
@@ -331,6 +344,9 @@ function BookingWizard() {
             map[s.slug] = s;
           }
           setLiveSessions(map);
+        }
+        if (data.config) {
+          setStudioConfig(data.config);
         }
       })
       .catch(() => {});
@@ -459,6 +475,36 @@ function BookingWizard() {
     }
   }, [selectedPackage?.id]);
 
+  const familyTierInfo = useMemo(
+    () => getFamilyTier(peopleCount, studioConfig),
+    [peopleCount, studioConfig]
+  );
+
+  // Upload optional mood board / inspiration image
+  const handleMoodBoardUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingMoodBoard(true);
+    setMoodBoardError(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("partition", "public");
+      formData.append("sessionType", sessionType);
+      const res = await fetch("/api/upload", { method: "POST", body: formData });
+      const data = await res.json();
+      if (data.success && data.url) {
+        setMoodBoardUrl(data.url);
+      } else {
+        setMoodBoardError(data.error || "Could not upload inspiration photo.");
+      }
+    } catch {
+      setMoodBoardError("Upload failed. You can also paste an image or Pinterest link below.");
+    } finally {
+      setIsUploadingMoodBoard(false);
+    }
+  };
+
   // Concise answers object feeding estimate engine & photographer shoot record
   const bookingAnswers: BookingAnswers = useMemo(
     () => ({
@@ -469,9 +515,49 @@ function BookingWizard() {
       timeSlot,
       outfits: outfitCount,
       outfitCount: outfitCount,
+      outfitsText: outfitsText.trim() || undefined,
+      moodBoardUrl: moodBoardUrl.trim() || undefined,
+      privacyChoice,
+      ...(sessionType === "family"
+        ? {
+            peopleCount,
+            familyTier: familyTierInfo.tier,
+            familyTierLabel: familyTierInfo.label,
+            locationType: familyLocationType,
+            homeZone: familyLocationType === "home" ? homeZone : undefined,
+            locationDetail:
+              familyLocationType === "home"
+                ? homeAddress.trim() || (homeZone === "outside" ? "Outside Abuja (Quoted on request)" : "Home Session (Abuja)")
+                : studioConfig.studioLocationNote,
+          }
+        : {
+            locationType: "studio",
+            locationDetail: studioConfig.studioLocationNote,
+          }),
+      termsVersion: studioConfig.termsVersion,
+      termsAgreedAt: termsAgreed ? new Date().toISOString() : undefined,
+      termsAgreedLabel: `Agreed to ${studioConfig.depositPercent}% booking deposit and Terms v${studioConfig.termsVersion}`,
       notes,
     }),
-    [notes, liveSessions, sessionType, selectedPackage, selectedDate, timeSlot, outfitCount]
+    [
+      notes,
+      liveSessions,
+      sessionType,
+      selectedPackage,
+      selectedDate,
+      timeSlot,
+      outfitCount,
+      outfitsText,
+      moodBoardUrl,
+      privacyChoice,
+      peopleCount,
+      familyTierInfo,
+      familyLocationType,
+      homeZone,
+      homeAddress,
+      studioConfig,
+      termsAgreed,
+    ]
   );
 
   const estimate: EstimateResult = useMemo(() => {
@@ -480,9 +566,10 @@ function BookingWizard() {
       bookingAnswers,
       selectedPackage?.id,
       livePackages,
-      (liveSessions as any)[sessionType]
+      (liveSessions as any)[sessionType],
+      studioConfig
     );
-  }, [sessionType, bookingAnswers, selectedPackage, livePackages, liveSessions]);
+  }, [sessionType, bookingAnswers, selectedPackage, livePackages, liveSessions, studioConfig]);
 
   // Calendar Event Data
   const calendarEvent = useMemo(() => {
@@ -493,13 +580,15 @@ function BookingWizard() {
       activeBooking?.shootStart || (selectedDate && timeSlot ? `${selectedDate} ${timeSlot}` : null);
 
     if (bookingShootStart) {
-      const match = bookingShootStart.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+      const match = bookingShootStart.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
       if (match) {
         const [, datePart, hourStr, minStr, ampm] = match;
         let hours = parseInt(hourStr, 10);
         const mins = parseInt(minStr, 10);
-        if (ampm.toUpperCase() === "PM" && hours < 12) hours += 12;
-        if (ampm.toUpperCase() === "AM" && hours === 12) hours = 0;
+        if (ampm) {
+          if (ampm.toUpperCase() === "PM" && hours < 12) hours += 12;
+          if (ampm.toUpperCase() === "AM" && hours === 12) hours = 0;
+        }
         start = new Date(`${datePart}T${pad(hours)}:${pad(mins)}:00+01:00`);
         end = new Date(start.getTime() + 90 * 60 * 1000);
       } else {
@@ -665,7 +754,7 @@ function BookingWizard() {
           shootStart: shootStartIso,
           answers: bookingAnswers,
           estimate,
-          marketingConsent: portfolioConsent,
+          marketingConsent: privacyChoice === "yes",
         }),
       });
 
@@ -1135,17 +1224,20 @@ function BookingWizard() {
                     : "enquiry");
                 const currentConfig = KANBAN_STAGE_CONFIG[stageKey] || KANBAN_STAGE_CONFIG.enquiry;
                 const currentStepIdx = currentConfig.stepIndex;
-                const totalInvestment = activeBooking.estimate?.total || estimate.total || 0;
-                const depositPercent = activeBooking.estimate?.depositPercent || estimate.depositPercent || 50;
+                const totalInvestment = activeBooking.estimate?.total ?? estimate.total ?? 0;
+                const depositPercent = activeBooking.estimate?.depositPercent || estimate.depositPercent || 70;
                 const depositAmount =
-                  activeBooking.estimate?.depositAmount || Math.round(totalInvestment * (depositPercent / 100));
+                  activeBooking.estimate?.depositAmount ?? Math.round(totalInvestment * (depositPercent / 100));
                 const balanceAmount =
-                  activeBooking.estimate?.balanceAmount || Math.max(0, totalInvestment - depositAmount);
+                  activeBooking.estimate?.balanceAmount ?? Math.max(0, totalInvestment - depositAmount);
                 const outfitsCount =
                   (activeBooking.answers as any)?.outfits ||
                   (activeBooking.answers as any)?.outfitCount ||
                   outfitCount ||
                   1;
+                const activeBankName = studioConfig.bankDetails?.bankName || "Fidelity Bank";
+                const activeBankNumber = studioConfig.bankDetails?.accountNumber || "5601662438";
+                const activeBankAccountName = studioConfig.bankDetails?.accountName || "LamSparks Photography";
 
                 return (
                   <div className="space-y-6">
@@ -1168,6 +1260,9 @@ function BookingWizard() {
                         </h1>
                         <p className="text-xs text-[#6E6359] mt-1">
                           Scheduled for {activeBooking.shootDateFormatted || selectedDate} at {activeBooking.shootTimeSlot || timeSlot} · Abuja, Nigeria
+                        </p>
+                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1 mt-2 inline-block">
+                          Confirmation email sent — <strong>check your spam folder if you don&apos;t see it</strong>.
                         </p>
                       </div>
 
@@ -1230,7 +1325,7 @@ function BookingWizard() {
                                 <span className="text-[#6E6359] uppercase tracking-wider text-[10px] block mb-1">
                                   Bank Name
                                 </span>
-                                <span className="font-bold text-[#1A1410] text-sm">Fidelity Bank</span>
+                                <span className="font-bold text-[#1A1410] text-sm">{activeBankName}</span>
                               </div>
 
                               <div className="p-3.5 rounded-2xl bg-[#F8F4EE] border border-[#E5DECF] flex items-center justify-between">
@@ -1239,12 +1334,12 @@ function BookingWizard() {
                                     Account Number
                                   </span>
                                   <span className="font-mono font-bold text-[#1A1410] text-sm tracking-wider">
-                                    5080045230
+                                    {activeBankNumber}
                                   </span>
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => copyToClipboard("5080045230", "Account Number Copied")}
+                                  onClick={() => copyToClipboard(activeBankNumber, "Account Number Copied")}
                                   className="p-1.5 rounded-lg hover:bg-white text-[#6E6359] hover:text-[#1A1410] transition-colors"
                                   title="Copy Account Number"
                                 >
@@ -1257,7 +1352,7 @@ function BookingWizard() {
                                   Account Name
                                 </span>
                                 <span className="font-bold text-[#1A1410] text-sm truncate block">
-                                  LamSparks Photography
+                                  {activeBankAccountName}
                                 </span>
                               </div>
 
@@ -1404,9 +1499,36 @@ function BookingWizard() {
                               </span>
                             </div>
 
-                            <div className="flex items-center justify-between">
-                              <span className="text-[#6E6359]">Studio Location:</span>
-                              <span className="font-semibold text-[#1A1410]">LamSparks Atelier · Abuja</span>
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-[#6E6359] shrink-0">Location:</span>
+                              <span className="font-semibold text-[#1A1410] text-right">
+                                {activeBooking.locationDetail ||
+                                  (activeBooking.answers?.locationType === "home"
+                                    ? activeBooking.answers?.locationDetail || "Home Session (Abuja)"
+                                    : studioConfig.studioLocationNote)}
+                              </span>
+                            </div>
+
+                            {activeBooking.answers?.peopleCount && (
+                              <div className="flex items-center justify-between">
+                                <span className="text-[#6E6359]">People Count:</span>
+                                <span className="font-semibold text-[#1A1410]">
+                                  {activeBooking.answers.peopleCount} people ({activeBooking.answers.familyTierLabel || "Family"})
+                                </span>
+                              </div>
+                            )}
+
+                            {activeBooking.answers?.outfitsText && (
+                              <div className="flex items-center justify-between gap-3">
+                                <span className="text-[#6E6359] shrink-0">Outfits / Colours:</span>
+                                <span className="font-semibold text-[#1A1410] text-right">
+                                  {activeBooking.answers.outfitsText}
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="p-2.5 rounded-xl bg-[#F8F4EE] border border-[#E5DECF] text-[11px] text-[#6E6359]">
+                              <strong className="text-[#1A1410]">Raw files policy:</strong> We do not release our raw files under any package.
                             </div>
                           </div>
 
@@ -1678,73 +1800,294 @@ function BookingWizard() {
 
                   {/* Right Column: Package Cards Grid & Terms Card */}
                   <div className="lg:col-span-8 space-y-6">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {currentPackages.map((pkg) => {
-                        const isSelected = selectedPackage?.id === pkg.id;
-                        return (
-                          <div
-                            key={pkg.id}
-                            onClick={() => setPackageId(pkg.id)}
-                            className={`p-6 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between relative ${
-                              isSelected
-                                ? "bg-[#FDFBF8] border-[#C9A96E] ring-2 ring-[#C9A96E] shadow-lg scale-[1.01]"
-                                : "bg-[#FDFBF8]/80 border-[#E5DECF] hover:border-[#C9A96E]/60 hover:bg-[#FDFBF8]"
+                    {/* FAMILY PORTRAITS ONLY: Group Size FIRST (before any package/price display) & Studio/Home Toggle */}
+                    {sessionType === "family" && (
+                      <div className="p-5 sm:p-6 rounded-3xl bg-[#FDFBF8] border border-[#C9A96E]/60 shadow-sm space-y-5">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div>
+                            <span className="text-[10px] uppercase tracking-[0.2em] font-mono text-[#C9A96E] font-bold block mb-1">
+                              Required First · Family Group Size
+                            </span>
+                            <h3 className="font-serif text-xl text-[#1A1410] font-medium">
+                              Number of people (including children and babies)
+                            </h3>
+                            <p className="text-xs text-[#6E6359] mt-0.5">
+                              Your group size selects the pricing tier below ({familyTierInfo.label}).
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0 bg-[#F8F4EE] p-1.5 rounded-2xl border border-[#E5DECF]">
+                            <button
+                              type="button"
+                              onClick={() => setPeopleCount((p) => Math.max(2, p - 1))}
+                              disabled={peopleCount <= 2}
+                              className="w-8 h-8 rounded-xl bg-white border border-[#E5DECF] hover:border-[#1A1410] text-[#1A1410] disabled:opacity-30 flex items-center justify-center font-bold text-base"
+                              aria-label="Decrease number of people"
+                            >
+                              -
+                            </button>
+                            <div className="px-3.5 py-1 text-center min-w-[96px]">
+                              <span className="font-mono font-bold text-sm text-[#1A1410] block">
+                                {peopleCount} {peopleCount === 1 ? "person" : "people"}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setPeopleCount((p) => Math.min(25, p + 1))}
+                              className="w-8 h-8 rounded-xl bg-white border border-[#E5DECF] hover:border-[#1A1410] text-[#1A1410] flex items-center justify-center font-bold text-base"
+                              aria-label="Increase number of people"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#1A1410] text-[#C9A96E] font-mono">
+                            {familyTierInfo.label}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPeopleCount(16)}
+                            className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors ${
+                              peopleCount > studioConfig.family.tierBMax
+                                ? "bg-amber-900 text-white border-amber-900 font-bold"
+                                : "bg-[#F8F4EE] text-[#6E6359] border-[#E5DECF] hover:border-[#C9A96E]"
                             }`}
                           >
-                            {/* Radio Dot indicator */}
-                            <div className="flex items-start justify-between gap-3 mb-3">
-                              <div>
-                                <h3 className="font-serif text-xl sm:text-2xl text-[#1A1410] font-medium leading-snug">
-                                  {pkg.name}
-                                </h3>
-                                <span className="text-xs font-semibold text-[#6E6359]">
-                                  {(pkg as any)?.durationMinutes ? `${(pkg as any).durationMinutes} mins` : "Standard Duration"}
+                            16 or more people?
+                          </button>
+                        </div>
+
+                        <p className="text-[11.5px] text-[#6E6359] bg-[#F8F4EE] p-3 rounded-xl border border-[#E5DECF] leading-relaxed">
+                          If more people come on the day than you book, each extra person in the same tier is{" "}
+                          <strong className="text-[#1A1410]">
+                            ₦{studioConfig.family.additionalPersonSameTierFee.toLocaleString()}
+                          </strong>
+                          , paid on the day. If it moves you into the next tier, you pay the price difference for your package instead.
+                        </p>
+
+                        {/* Studio vs Home Session Toggle (Family only) */}
+                        {peopleCount <= studioConfig.family.tierBMax && (
+                          <div className="pt-3 border-t border-[#E5DECF] space-y-3">
+                            <span className="text-xs font-bold uppercase tracking-wider text-[#1A1410] block">
+                              Session Location
+                            </span>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <button
+                                type="button"
+                                onClick={() => setFamilyLocationType("studio")}
+                                className={`p-3.5 rounded-2xl border text-left transition-all ${
+                                  familyLocationType === "studio"
+                                    ? "bg-[#1A1410] text-[#FDFBF8] border-[#1A1410] shadow-sm"
+                                    : "bg-[#F8F4EE] text-[#1A1410] border-[#E5DECF] hover:border-[#C9A96E]"
+                                }`}
+                              >
+                                <div className="font-semibold text-sm">Studio Session</div>
+                                <div className={`text-[11px] mt-0.5 ${familyLocationType === "studio" ? "text-white/80" : "text-[#6E6359]"}`}>
+                                  We rent a studio space for your session; location confirmed after booking.
+                                </div>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setFamilyLocationType("home")}
+                                className={`p-3.5 rounded-2xl border text-left transition-all ${
+                                  familyLocationType === "home"
+                                    ? "bg-[#1A1410] text-[#FDFBF8] border-[#1A1410] shadow-sm"
+                                    : "bg-[#F8F4EE] text-[#1A1410] border-[#E5DECF] hover:border-[#C9A96E]"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-sm">Home Session</span>
+                                  <span className="text-[11px] font-mono font-bold text-[#C9A96E]">
+                                    +₦{studioConfig.family.homeAbujaLogisticsFee.toLocaleString()} Abuja
+                                  </span>
+                                </div>
+                                <div className={`text-[11px] mt-0.5 ${familyLocationType === "home" ? "text-white/80" : "text-[#6E6359]"}`}>
+                                  Equipment setup at your home (+₦{studioConfig.family.homeAbujaLogisticsFee.toLocaleString()} within Abuja; outside Abuja quoted on request).
+                                </div>
+                              </button>
+                            </div>
+
+                            {familyLocationType === "home" && (
+                              <div className="p-3.5 rounded-2xl bg-[#F8F4EE] border border-[#E5DECF] space-y-3">
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setHomeZone("abuja")}
+                                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                                      homeZone === "abuja"
+                                        ? "bg-[#1A1410] text-white border-[#1A1410]"
+                                        : "bg-white text-[#6E6359] border-[#E5DECF]"
+                                    }`}
+                                  >
+                                    Within Abuja (+₦{studioConfig.family.homeAbujaLogisticsFee.toLocaleString()})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setHomeZone("outside")}
+                                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                                      homeZone === "outside"
+                                        ? "bg-[#1A1410] text-white border-[#1A1410]"
+                                        : "bg-white text-[#6E6359] border-[#E5DECF]"
+                                    }`}
+                                  >
+                                    Outside Abuja ({studioConfig.family.homeOutsideAbujaLabel})
+                                  </button>
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#1A1410] mb-1">
+                                    Home Area or Address
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={homeAddress}
+                                    onChange={(e) => setHomeAddress(e.target.value)}
+                                    placeholder={
+                                      homeZone === "outside"
+                                        ? "City / State and estate area..."
+                                        : "e.g., Wuse II, Gwarinpa, Guzape, Asokoro, Abuja"
+                                    }
+                                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5DECF] bg-white text-xs text-[#1A1410] focus:outline-none focus:border-[#C9A96E]"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 16+ Families Quote Notice OR Package Cards Grid */}
+                    {sessionType === "family" && peopleCount > studioConfig.family.tierBMax ? (
+                      <div className="p-6 sm:p-8 rounded-3xl bg-[#FDFBF8] border border-amber-300 shadow-sm space-y-4">
+                        <span className="text-[10px] uppercase tracking-[0.2em] font-mono text-amber-800 font-bold block">
+                          Custom Large-Family Quote Required
+                        </span>
+                        <h3 className="font-serif text-2xl text-[#1A1410]">
+                          Families of more than {studioConfig.family.tierBMax} are quoted separately
+                        </h3>
+                        <p className="text-xs sm:text-sm text-[#6E6359] leading-relaxed">
+                          Because groups above {studioConfig.family.tierBMax} people require custom studio staging, lighting, and timing, please request a bespoke quote or message Osemene directly on WhatsApp.
+                        </p>
+                        <div className="flex flex-wrap gap-3 pt-2">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectSession("not-sure")}
+                            className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#1A1410] text-white hover:bg-[#C9A96E] hover:text-[#111111] text-xs font-bold uppercase tracking-wider transition-colors"
+                          >
+                            <span>Go to Bespoke Request</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                          <a
+                            href={`https://wa.me/${(studioConfig.contactWhatsapp || "+2348130847299").replace(/\D/g, "")}?text=${encodeURIComponent(
+                              `Hello Osemene, we'd like a quote for a Family Portrait session for ${peopleCount} people.`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-[#E5DECF] bg-[#F8F4EE] text-[#1A1410] hover:border-[#C9A96E] text-xs font-bold uppercase tracking-wider transition-colors"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
+                            <span>Message Osemene</span>
+                          </a>
+                        </div>
+                      </div>
+                    ) : sessionType === "not-sure" ? (
+                      <div className="p-6 sm:p-8 rounded-3xl bg-[#FDFBF8] border border-[#C9A96E]/50 shadow-sm space-y-3">
+                        <span className="text-[10px] uppercase tracking-[0.2em] font-mono text-[#C9A96E] font-bold block">
+                          Bespoke Collection · Quote Prepared After Enquiry
+                        </span>
+                        <div className="flex items-baseline justify-between gap-4 border-b border-[#E5DECF] pb-3">
+                          <h3 className="font-serif text-2xl text-[#1A1410]">Bespoke Consultation</h3>
+                          <span className="font-serif text-2xl font-bold text-[#1A1410]">₦0</span>
+                        </div>
+                        <p className="text-xs sm:text-sm text-[#6E6359] leading-relaxed">
+                          Share your outfits, mood board, and ideas below. Bespoke requests reserve without an upfront fee (₦0) — Osemene will set and share your tailored quote directly after reviewing your scope.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {currentPackages.map((pkg) => {
+                          const isSelected = selectedPackage?.id === pkg.id;
+                          const famPkg = sessionType === "family" ? findFamilyPackage(pkg.id || pkg.name, studioConfig) : null;
+                          const livePrice =
+                            sessionType === "family" && famPkg
+                              ? familyTierInfo.tier === "tierB"
+                                ? famPkg.priceTierB
+                                : famPkg.priceTierA
+                              : pkg.price || 0;
+                          return (
+                            <div
+                              key={pkg.id}
+                              onClick={() => setPackageId(pkg.id)}
+                              className={`p-6 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between relative ${
+                                isSelected
+                                  ? "bg-[#FDFBF8] border-[#C9A96E] ring-2 ring-[#C9A96E] shadow-lg scale-[1.01]"
+                                  : "bg-[#FDFBF8]/80 border-[#E5DECF] hover:border-[#C9A96E]/60 hover:bg-[#FDFBF8]"
+                              }`}
+                            >
+                              {/* Radio Dot indicator */}
+                              <div className="flex items-start justify-between gap-3 mb-3">
+                                <div>
+                                  <h3 className="font-serif text-xl sm:text-2xl text-[#1A1410] font-medium leading-snug">
+                                    {pkg.name}
+                                  </h3>
+                                  <span className="text-xs font-semibold text-[#6E6359]">
+                                    {sessionType === "family"
+                                      ? familyTierInfo.label
+                                      : (pkg as any)?.durationMinutes
+                                      ? `${(pkg as any).durationMinutes} mins`
+                                      : "Standard Duration"}
+                                  </span>
+                                </div>
+                                <div
+                                  className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-1 transition-all ${
+                                    isSelected
+                                      ? "border-[#C9A96E] bg-[#C9A96E]"
+                                      : "border-[#E5DECF] bg-transparent"
+                                  }`}
+                                >
+                                  {isSelected && <div className="w-2 h-2 rounded-full bg-[#1A1410]" />}
+                                </div>
+                              </div>
+
+                              {/* Price */}
+                              <div className="py-2 border-y border-[#E5DECF]/80 my-3">
+                                <span className="text-[10px] text-[#6E6359] uppercase tracking-wider block">
+                                  {sessionType === "family"
+                                    ? `Studio Price (${familyTierInfo.label})`
+                                    : "Session Rate"}
+                                </span>
+                                <span className="font-serif text-2xl font-bold text-[#1A1410]">
+                                  ₦{livePrice.toLocaleString()}
                                 </span>
                               </div>
-                              <div
-                                className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-1 transition-all ${
-                                  isSelected
-                                    ? "border-[#C9A96E] bg-[#C9A96E]"
-                                    : "border-[#E5DECF] bg-transparent"
-                                }`}
-                              >
-                                {isSelected && <div className="w-2 h-2 rounded-full bg-[#1A1410]" />}
+
+                              {/* Inclusions */}
+                              <ul className="space-y-2 mb-4 text-xs text-[#6E6359] flex-1">
+                                {pkg.inclusions.map((inc, i) => (
+                                  <li key={i} className="flex items-start gap-2">
+                                    <Check className="w-3.5 h-3.5 text-[#C9A96E] shrink-0 mt-0.5" />
+                                    <span>{inc}</span>
+                                  </li>
+                                ))}
+                              </ul>
+
+                              <div className="pt-2">
+                                <span
+                                  className={`text-[11px] uppercase tracking-wider font-bold block ${
+                                    isSelected ? "text-[#C9A96E]" : "text-[#6E6359]"
+                                  }`}
+                                >
+                                  {isSelected ? "Selected ✓" : "Click to select"}
+                                </span>
                               </div>
                             </div>
-
-                            {/* Price */}
-                            <div className="py-2 border-y border-[#E5DECF]/80 my-3">
-                              <span className="text-[10px] text-[#6E6359] uppercase tracking-wider block">
-                                Starting from
-                              </span>
-                              <span className="font-serif text-2xl font-bold text-[#1A1410]">
-                                ₦{(pkg.price || 0).toLocaleString()}
-                              </span>
-                            </div>
-
-                            {/* Inclusions */}
-                            <ul className="space-y-2 mb-4 text-xs text-[#6E6359] flex-1">
-                              {pkg.inclusions.map((inc, i) => (
-                                <li key={i} className="flex items-start gap-2">
-                                  <Check className="w-3.5 h-3.5 text-[#C9A96E] shrink-0 mt-0.5" />
-                                  <span>{inc}</span>
-                                </li>
-                              ))}
-                            </ul>
-
-                            <div className="pt-2">
-                              <span
-                                className={`text-[11px] uppercase tracking-wider font-bold block ${
-                                  isSelected ? "text-[#C9A96E]" : "text-[#6E6359]"
-                                }`}
-                              >
-                                {isSelected ? "Selected ✓" : "Click to select"}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     {/* Wardrobe & Outfit Selection Card (Stage 2: Package & Look Setup) */}
                     <div className="p-5 sm:p-6 rounded-3xl bg-[#FDFBF8] border border-[#E5DECF] shadow-xs space-y-4">
@@ -1807,45 +2150,101 @@ function BookingWizard() {
                           </button>
                         ))}
                       </div>
+
+                      {/* Outfits & Colours Free-Text Description */}
+                      <div className="pt-3 border-t border-[#E5DECF]/60">
+                        <label className="block text-xs uppercase tracking-wider font-bold text-[#1A1410] mb-1.5">
+                          Outfits you plan to wear / colours
+                        </label>
+                        <input
+                          type="text"
+                          value={outfitsText}
+                          onChange={(e) => setOutfitsText(e.target.value)}
+                          placeholder="e.g., White shirts & denim, emerald traditional agbada, warm neutrals..."
+                          className="w-full px-4 py-2.5 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] text-xs sm:text-sm text-[#1A1410] focus:bg-white focus:outline-none focus:border-[#C9A96E]"
+                        />
+                      </div>
+
+                      {/* Mood Board / Inspiration Upload or Link (All Services + Bespoke) */}
+                      <div className="pt-3 border-t border-[#E5DECF]/60 space-y-2">
+                        <label className="block text-xs uppercase tracking-wider font-bold text-[#1A1410]">
+                          Mood Board / Inspiration <span className="text-[#6E6359] font-normal">(optional · photos you&apos;d like us to recreate)</span>
+                        </label>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="url"
+                            value={moodBoardUrl}
+                            onChange={(e) => setMoodBoardUrl(e.target.value)}
+                            placeholder="Paste a Pinterest / Instagram / image link or upload a photo..."
+                            className="flex-1 px-4 py-2.5 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] text-xs sm:text-sm text-[#1A1410] focus:bg-white focus:outline-none focus:border-[#C9A96E]"
+                          />
+                          <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] hover:border-[#C9A96E] text-xs font-semibold text-[#1A1410] cursor-pointer shrink-0">
+                            <UploadCloud className="w-4 h-4 text-[#C9A96E]" />
+                            <span>{isUploadingMoodBoard ? "Uploading..." : "Upload Photo"}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              disabled={isUploadingMoodBoard}
+                              onChange={handleMoodBoardUpload}
+                            />
+                          </label>
+                        </div>
+                        {moodBoardError && <p className="text-[11px] text-rose-700">{moodBoardError}</p>}
+                        {moodBoardUrl && /\.(jpg|jpeg|png|webp)|\/uploads\//i.test(moodBoardUrl) && (
+                          <div className="flex items-center gap-3 pt-1">
+                            <img src={moodBoardUrl} alt="Mood board preview" className="w-12 h-12 rounded-lg object-cover border border-[#E5DECF]" />
+                            <button
+                              type="button"
+                              onClick={() => setMoodBoardUrl("")}
+                              className="text-[11px] text-[#6E6359] hover:text-rose-700 underline"
+                            >
+                              Remove inspiration photo
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
-                    {/* Terms & Conditions Card Under Packages (Inspired by Video 00:24) */}
+                    {/* Terms & Conditions Card Under Packages */}
                     <div className="p-5 sm:p-6 rounded-3xl bg-[#F8F4EE] border border-[#E5DECF] space-y-4">
-                      <div className="flex items-center gap-2 text-[#1A1410]">
-                        <ShieldCheck className="w-4 h-4 text-[#C9A96E]" />
-                        <span className="font-bold text-xs uppercase tracking-widest text-[#1A1410]">
-                          Terms &amp; Conditions
-                        </span>
+                      <div className="flex items-center justify-between gap-2 text-[#1A1410]">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="w-4 h-4 text-[#C9A96E]" />
+                          <span className="font-bold text-xs uppercase tracking-widest text-[#1A1410]">
+                            Key Studio Policies &amp; Terms
+                          </span>
+                        </div>
+                        <Link href="/terms" target="_blank" className="text-[11px] font-bold text-[#C9A96E] hover:underline">
+                          Full Terms →
+                        </Link>
                       </div>
                       <ul className="space-y-2.5 text-xs text-[#6E6359] leading-relaxed">
                         <li className="flex items-start gap-2">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#C9A96E] shrink-0 mt-1.5" />
                           <span>
-                            <strong className="text-[#1A1410]">Booking Deposit:</strong> A {estimate.depositPercent}% non-refundable deposit is required to reserve your date and studio time. The remaining balance ({100 - estimate.depositPercent}%) is due on or before shoot day.
+                            <strong className="text-[#1A1410]">We do not release our raw files.</strong> Raw, unedited camera files are never provided under any package.
                           </span>
                         </li>
                         <li className="flex items-start gap-2">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#C9A96E] shrink-0 mt-1.5" />
                           <span>
-                            <strong className="text-[#1A1410]">Delivery Turnaround:</strong> Retouched soft-copy images are delivered within {liveSessions[sessionType]?.standardDeliveryDays || "5 to 7 business days"} via your private, high-resolution online gallery.
+                            <strong className="text-[#1A1410]">Booking Deposit:</strong> A {estimate.depositPercent}% non-refundable deposit secures your date and time. The remaining balance ({100 - estimate.depositPercent}%) plus any session-day charges are due on session day or right after.
                           </span>
                         </li>
                         <li className="flex items-start gap-2">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#C9A96E] shrink-0 mt-1.5" />
                           <span>
-                            <strong className="text-[#1A1410]">Additional Edited Copies:</strong> Extra retouched images can be ordered at ₦10,000 each after your private gallery preview.
+                            <strong className="text-[#1A1410]">Extra Edited Copies:</strong>{" "}
+                            {sessionType === "family"
+                              ? `₦${studioConfig.family.extraPictureTierAFee.toLocaleString()} per picture (2–7 people) or ₦${studioConfig.family.extraPictureTierBFee.toLocaleString()} per picture (8–15 people).`
+                              : "Additional edited pictures are available at your session tier rate."}
                           </span>
                         </li>
                         <li className="flex items-start gap-2">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#C9A96E] shrink-0 mt-1.5" />
                           <span>
-                            <strong className="text-[#1A1410]">Bespoke Session Experience:</strong> Dedicated session direction, location coordination, and professional lighting are included with all bookings.
-                          </span>
-                        </li>
-                        <li className="flex items-start gap-2">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#C9A96E] shrink-0 mt-1.5" />
-                          <span>
-                            <strong className="text-[#1A1410]">Rescheduling:</strong> Rescheduling is complimentary when requested at least 48 hours before your session time.
+                            <strong className="text-[#1A1410]">Rescheduling &amp; Punctuality:</strong> Rescheduling requires at least {studioConfig.rescheduleNoticeHours} hours notice. A {studioConfig.gracePeriodMinutes}-minute grace period applies, after which a ₦{studioConfig.latenessFeeAmount.toLocaleString()} lateness fee applies.
                           </span>
                         </li>
                       </ul>
@@ -1853,26 +2252,30 @@ function BookingWizard() {
                   </div>
                 </div>
 
-                {/* Sticky Bottom Total Bar (Inspired by Video 00:24) */}
-                <div className="sticky bottom-4 z-30 p-4 sm:p-5 rounded-2xl bg-[#1A1410] text-[#FDFBF8] shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div>
-                    <span className="text-[10px] text-[#C9A96E] uppercase tracking-widest font-bold block">
-                      Selected: {selectedPackage?.name || "Package"} · {outfitCount} {outfitCount === 1 ? "Outfit" : "Outfits"}
-                    </span>
-                    <div className="text-sm sm:text-base font-medium">
-                      Total ₦{(selectedPackage?.price || 0).toLocaleString()} · Deposit to book ₦
-                      {Math.round((selectedPackage?.price || 0) * (estimate.depositPercent / 100)).toLocaleString()} ({estimate.depositPercent}%)
+                {/* Sticky Bottom Total Bar */}
+                {!(sessionType === "family" && peopleCount > studioConfig.family.tierBMax) && (
+                  <div className="sticky bottom-4 z-30 p-4 sm:p-5 rounded-2xl bg-[#1A1410] text-[#FDFBF8] shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div>
+                      <span className="text-[10px] text-[#C9A96E] uppercase tracking-widest font-bold block">
+                        Selected: {selectedPackage?.name || estimate.packageName} · {outfitCount} {outfitCount === 1 ? "Outfit" : "Outfits"}
+                        {sessionType === "family" ? ` · ${familyTierInfo.label}` : ""}
+                      </span>
+                      <div className="text-sm sm:text-base font-medium">
+                        {estimate.quoteRequired
+                          ? "Bespoke Quote: ₦0 today (Quoted after scope review)"
+                          : `Total ₦${estimate.total.toLocaleString()} · Deposit to book ₦${estimate.depositAmount.toLocaleString()} (${estimate.depositPercent}%)`}
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setStep(3)}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3 rounded-full bg-[#C9A96E] hover:bg-[#b5955a] text-[#111111] font-sans text-xs uppercase tracking-wider font-bold transition-all shadow-md group"
+                    >
+                      <span>Choose a Date</span>
+                      <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setStep(3)}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3 rounded-full bg-[#C9A96E] hover:bg-[#b5955a] text-[#111111] font-sans text-xs uppercase tracking-wider font-bold transition-all shadow-md group"
-                  >
-                    <span>Choose a Date</span>
-                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
-                  </button>
-                </div>
+                )}
               </motion.div>
             )}
 
@@ -2033,8 +2436,9 @@ function BookingWizard() {
                     </div>
 
                     <div className="space-y-4">
-                      {["Morning", "Afternoon", "Evening (Golden Hour)"].map((period) => {
-                        const slots = TIME_SLOTS.filter((s) => s.period.startsWith(period.split(" ")[0]));
+                      {["Morning", "Midday", "Afternoon"].map((period) => {
+                        const slots = TIME_SLOTS.filter((s) => s.period === period);
+                        if (slots.length === 0) return null;
                         return (
                           <div key={period} className="space-y-2">
                             <span className="text-[10px] uppercase font-bold tracking-wider text-[#6E6359] block">
@@ -2219,7 +2623,62 @@ function BookingWizard() {
                         />
                       </div>
 
-                      {/* Terms & Conditions Checkbox */}
+                      {/* Image Privacy Preference Radio */}
+                      <div className="p-4 rounded-2xl border border-[#E5DECF] bg-[#F8F4EE] space-y-2.5">
+                        <span className="block text-xs font-bold uppercase tracking-wider text-[#1A1410]">
+                          Are you comfortable with your images being shared?
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <label
+                            className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all ${
+                              privacyChoice === "yes"
+                                ? "bg-white border-[#C9A96E] ring-1 ring-[#C9A96E]"
+                                : "bg-white/60 border-[#E5DECF]"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="privacyChoice"
+                              checked={privacyChoice === "yes"}
+                              onChange={() => {
+                                setPrivacyChoice("yes");
+                                setPortfolioConsent(true);
+                              }}
+                              className="mt-0.5 text-[#C9A96E]"
+                            />
+                            <span className="text-xs text-[#1A1410]">
+                              <strong>Yes</strong> — portfolio &amp; social sharing is fine (₦0)
+                            </span>
+                          </label>
+
+                          <label
+                            className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all ${
+                              privacyChoice === "no"
+                                ? "bg-white border-[#C9A96E] ring-1 ring-[#C9A96E]"
+                                : "bg-white/60 border-[#E5DECF]"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="privacyChoice"
+                              checked={privacyChoice === "no"}
+                              onChange={() => {
+                                setPrivacyChoice("no");
+                                setPortfolioConsent(false);
+                              }}
+                              className="mt-0.5 text-[#C9A96E]"
+                            />
+                            <span className="text-xs text-[#1A1410]">
+                              <strong>No</strong> — keep my pictures private
+                              {studioConfig.privacyFeeEnabled && studioConfig.privacyFeeAmount > 0 && (studioConfig.privacyFeeScope === "all" || sessionType === "family")
+                                ? ` (+₦${studioConfig.privacyFeeAmount.toLocaleString()})`
+                                : " (written notice · ₦0)"}
+                            </span>
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* Terms & Conditions Checkbox (Links to /terms, 70% Deposit & Raw Files Clause) */}
                       <label className="flex items-start gap-3 p-3.5 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] cursor-pointer hover:border-[#C9A96E]/60 transition-colors">
                         <input
                           type="checkbox"
@@ -2228,20 +2687,16 @@ function BookingWizard() {
                           className="mt-1 w-4 h-4 rounded border-[#E5DECF] text-[#C9A96E] focus:ring-[#C9A96E]"
                         />
                         <span className="text-xs text-[#1A1410] leading-relaxed">
-                          I agree to the {estimate.depositPercent}% booking deposit requirement to hold this studio time. Remaining balance is due on shoot day. <span className="text-[#C9A96E]">*</span>
-                        </span>
-                      </label>
-
-                      {/* Optional Portfolio Consent */}
-                      <label className="flex items-start gap-3 p-3 rounded-xl bg-transparent cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={portfolioConsent}
-                          onChange={(e) => setPortfolioConsent(e.target.checked)}
-                          className="mt-1 w-4 h-4 rounded border-[#E5DECF] text-[#C9A96E] focus:ring-[#C9A96E]"
-                        />
-                        <span className="text-[11px] text-[#6E6359] leading-relaxed">
-                          Optional: I am comfortable with LamSparks featuring selected frames in the atelier portfolio.
+                          I agree to the {estimate.depositPercent}% non-refundable deposit, {100 - estimate.depositPercent}% shoot-day balance (plus any extra day-of charges), no-raw-files policy, and full{" "}
+                          <Link
+                            href="/terms"
+                            target="_blank"
+                            className="text-[#C9A96E] font-bold underline hover:text-[#1A1410]"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            LamSparks Terms &amp; Conditions
+                          </Link>
+                          . <span className="text-[#C9A96E]">*</span>
                         </span>
                       </label>
                     </div>
@@ -2320,12 +2775,56 @@ function BookingWizard() {
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#6E6359]">Studio Location:</span>
-                        <span className="font-semibold text-[#1A1410]">
-                          LamSparks Private Abuja Studio
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[#6E6359] shrink-0">Location:</span>
+                        <span className="font-semibold text-[#1A1410] text-right">
+                          {sessionType === "family" && familyLocationType === "home"
+                            ? homeAddress.trim() || (homeZone === "outside" ? "Home (Outside Abuja — Quoted on request)" : "Home Session (Abuja)")
+                            : studioConfig.studioLocationNote}
                         </span>
                       </div>
+
+                      {sessionType === "family" && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#6E6359]">People / Tier:</span>
+                          <span className="font-semibold text-[#1A1410]">
+                            {peopleCount} people ({familyTierInfo.label})
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[#6E6359] shrink-0">Outfits:</span>
+                        <span className="font-semibold text-[#1A1410] text-right">
+                          {outfitCount} {outfitCount === 1 ? "Outfit" : "Outfits"}{outfitsText.trim() ? ` · ${outfitsText.trim()}` : ""}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#6E6359]">Image Privacy:</span>
+                        <span className="font-semibold text-[#1A1410]">
+                          {privacyChoice === "no" ? "Keep private (No sharing)" : "Sharing allowed"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Itemised Breakdown */}
+                    {estimate.lineItems.length > 0 && (
+                      <div className="pt-3 border-t border-[#E5DECF] space-y-1.5 text-[11px]">
+                        {estimate.lineItems.map((li) => (
+                          <div key={li.id} className="flex items-center justify-between gap-2 text-[#6E6359]">
+                            <span className="truncate">{li.label}</span>
+                            <span className="font-mono font-semibold text-[#1A1410] shrink-0">
+                              {li.amount > 0 ? `₦${li.amount.toLocaleString()}` : estimate.quoteRequired ? "₦0" : li.detail || "₦0"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Raw Files Clause */}
+                    <div className="p-2.5 rounded-xl bg-[#F8F4EE] border border-[#E5DECF] text-[11px] text-[#6E6359]">
+                      <strong className="text-[#1A1410]">Raw files notice:</strong> We do not release our raw files under any package.
                     </div>
 
                     {/* Financial Breakdown with Mathematically Correct Percentages */}

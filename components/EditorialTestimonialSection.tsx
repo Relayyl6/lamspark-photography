@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, X, CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { EditorialTestimonial } from "@/lib/testimonials-data";
 
@@ -26,12 +26,69 @@ export function EditorialTestimonialSection({
     Array.isArray(initialTestimonials) && initialTestimonials.length > 0;
 
   const [testimonials, setTestimonials] = useState<EditorialTestimonial[]>(
-    hasInitialTestimonials ? initialTestimonials! : []
+    hasInitialTestimonials ? initialTestimonials!.filter((t: any) => t?.active !== false) : []
   );
   const [loading, setLoading] = useState(!hasInitialTestimonials);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Leave a Review Modal (/ #leave-a-review)
+  const [showReviewModal, setShowReviewModal] = useState(false);
+  const [revFirstName, setRevFirstName] = useState("");
+  const [revLastName, setRevLastName] = useState("");
+  const [revTitle, setRevTitle] = useState("");
+  const [revComment, setRevComment] = useState("");
+  const [revSubmitting, setRevSubmitting] = useState(false);
+  const [revSuccess, setRevSuccess] = useState<string | null>(null);
+  const [revError, setRevError] = useState<string | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const checkHash = () => {
+      if (typeof window !== "undefined" && window.location.hash === "#leave-a-review") {
+        setShowReviewModal(true);
+        sectionRef.current?.scrollIntoView({ behavior: "smooth" });
+      }
+    };
+    checkHash();
+    window.addEventListener("hashchange", checkHash);
+    return () => window.removeEventListener("hashchange", checkHash);
+  }, []);
+
+  async function handleSubmitReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!revFirstName.trim() || !revComment.trim()) {
+      setRevError("Please enter your first name and your review comment.");
+      return;
+    }
+    setRevSubmitting(true);
+    setRevError(null);
+    setRevSuccess(null);
+    try {
+      const res = await fetch("/api/testimonials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: revFirstName.trim(),
+          lastName: revLastName.trim(),
+          title: revTitle.trim(),
+          comment: revComment.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not submit review");
+      setRevSuccess(data.message || "Thank you! Your review has been sent to Osemene for approval.");
+      setRevFirstName("");
+      setRevLastName("");
+      setRevTitle("");
+      setRevComment("");
+    } catch (err: any) {
+      setRevError(err.message || "Submission failed");
+    } finally {
+      setRevSubmitting(false);
+    }
+  }
 
   // Fetch live testimonials from Neon DB if not hydrated from SSR
   useEffect(() => {
@@ -77,6 +134,8 @@ export function EditorialTestimonialSection({
 
   return (
     <section
+      id="leave-a-review"
+      ref={sectionRef}
       aria-label="Client Testimonials & Love Notes"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
@@ -274,27 +333,162 @@ export function EditorialTestimonialSection({
             </motion.div>
           </AnimatePresence>
 
-          {/* Bottom Bar: Brand Promise Tagline, Quote Glyph, and [Next] Trigger */}
-          <div className="pt-6 border-t border-deep/10 flex items-center justify-between">
+          {/* Bottom Bar: Brand Promise Tagline, Leave a Review & [Next] Trigger */}
+          <div className="pt-6 border-t border-deep/10 flex flex-wrap items-center justify-between gap-3">
             <p className="font-body text-xs sm:text-sm text-muted tracking-wide">
               See Through the Eyes of Our Families
             </p>
 
-            <div className="hidden lg:block text-deep/25 font-display text-lg select-none">
-              ”
-            </div>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setRevSuccess(null);
+                  setRevError(null);
+                  setShowReviewModal(true);
+                }}
+                className="font-body text-xs font-semibold tracking-wider text-gold hover:text-deep underline underline-offset-4 transition-colors"
+              >
+                Leave a Review
+              </button>
 
-            <button
-              type="button"
-              onClick={goToNext}
-              className="font-body text-xs sm:text-sm font-semibold tracking-wider text-deep hover:text-gold transition-colors inline-flex items-center gap-1 group"
-            >
-              <span>[Next]</span>
-            </button>
+              <button
+                type="button"
+                onClick={goToNext}
+                className="font-body text-xs sm:text-sm font-semibold tracking-wider text-deep hover:text-gold transition-colors inline-flex items-center gap-1 group"
+              >
+                <span>[Next]</span>
+              </button>
+            </div>
           </div>
         </div>
 
       </div>
+      )}
+
+      {/* Leave a Review Modal (/#leave-a-review) */}
+      {showReviewModal && (
+        <div
+          className="fixed inset-0 z-[1000] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowReviewModal(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-3xl bg-[#FAF8F5] border border-line p-6 sm:p-8 shadow-2xl space-y-5 text-deep"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
+              <div>
+                <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-gold font-bold block">
+                  Share Your Experience
+                </span>
+                <h3 className="font-display text-2xl text-deep font-normal">
+                  Leave a Client Review
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReviewModal(false)}
+                className="w-8 h-8 rounded-full border border-line flex items-center justify-center hover:bg-cream"
+                aria-label="Close review modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {revSuccess ? (
+              <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3 text-center">
+                <CheckCircle2 className="w-8 h-8 text-emerald-700 mx-auto" />
+                <p className="text-sm font-semibold text-emerald-900">{revSuccess}</p>
+                <button
+                  type="button"
+                  onClick={() => setShowReviewModal(false)}
+                  className="px-6 py-2.5 rounded-full bg-deep text-warm-white text-xs font-bold uppercase tracking-wider"
+                >
+                  Close
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitReview} className="space-y-3.5 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold uppercase tracking-wider text-deep mb-1">
+                      First Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={revFirstName}
+                      onChange={(e) => setRevFirstName(e.target.value)}
+                      placeholder="e.g., Amina"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-line bg-white text-sm outline-none focus:border-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold uppercase tracking-wider text-deep mb-1">
+                      Last Name / Family Name
+                    </label>
+                    <input
+                      type="text"
+                      value={revLastName}
+                      onChange={(e) => setRevLastName(e.target.value)}
+                      placeholder="e.g., Al-Hassan Family"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-line bg-white text-sm outline-none focus:border-gold"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-deep mb-1">
+                    Review Title
+                  </label>
+                  <input
+                    type="text"
+                    value={revTitle}
+                    onChange={(e) => setRevTitle(e.target.value)}
+                    placeholder="e.g., Calm & timeless family session"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-line bg-white text-sm outline-none focus:border-gold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-deep mb-1">
+                    Your Experience / Comment *
+                  </label>
+                  <textarea
+                    rows={4}
+                    required
+                    value={revComment}
+                    onChange={(e) => setRevComment(e.target.value)}
+                    placeholder="Tell us about your session with LamSparks Photography..."
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-line bg-white text-sm outline-none focus:border-gold leading-relaxed"
+                  />
+                </div>
+
+                {revError && (
+                  <p className="text-xs text-rose-700 font-semibold">{revError}</p>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowReviewModal(false)}
+                    className="px-4 py-2 rounded-full text-xs font-semibold text-muted hover:text-deep"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={revSubmitting}
+                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-deep text-warm-white hover:bg-gold hover:text-deep text-xs font-bold uppercase tracking-wider disabled:opacity-50"
+                  >
+                    {revSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-gold" />}
+                    <span>{revSubmitting ? "Submitting..." : "Submit Review"}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
       )}
     </section>
   );

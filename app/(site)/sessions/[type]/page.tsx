@@ -7,6 +7,8 @@ import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { SESSION_TYPES, ADD_ONS } from "@/lib/catalog/seed";
 import { getLiveSessionTypes, getLivePackages } from "@/lib/catalog/live";
+import { getServerStudioConfig } from "@/lib/studio-config-server";
+import { findFamilyPackage } from "@/lib/studio-config";
 import { buildPageMetadata } from "@/lib/metadata";
 import { SessionTypeSlug } from "@/lib/types";
 
@@ -81,8 +83,15 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
     notFound();
   }
 
-  const packages = await getLivePackages(session.slug);
-  const addOns = ADD_ONS.filter((a) => a.sessionType === session.slug || a.sessionType === "all");
+  const [packages, studioConfig] = await Promise.all([
+    getLivePackages(session.slug),
+    getServerStudioConfig(),
+  ]);
+  const addOns = ADD_ONS.filter(
+    (a) =>
+      (a.sessionType === session.slug || a.sessionType === "all") &&
+      (studioConfig.expressDeliveryEnabled || !a.id.includes("express"))
+  );
 
   // Derive live starting rate dynamically from live studio packages or session override
   const packagePrices = packages
@@ -181,10 +190,12 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
                   </div>
                   <div className="p-4 bg-warm-white rounded-lg border border-line">
                     <span className="font-body text-xs font-semibold text-deep uppercase tracking-wider block mb-1">
-                      Private Abuja Studio
+                      Studio &amp; Home Options
                     </span>
                     <p className="font-body text-xs text-muted">
-                      Calm, climate-controlled, sanitized environment tailored for your comfort.
+                      {session.slug === "family"
+                        ? `${studioConfig.studioLocationNote} Home sessions in Abuja are +₦${studioConfig.family.homeAbujaLogisticsFee.toLocaleString()}.`
+                        : studioConfig.studioLocationNote}
                     </p>
                   </div>
                 </div>
@@ -202,7 +213,9 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6" data-stagger="true">
-                  {packages.map((pkg) => (
+                  {packages.map((pkg) => {
+                    const famPkg = session.slug === "family" ? findFamilyPackage(pkg.id || pkg.name, studioConfig) : null;
+                    return (
                     <div
                       key={pkg.id}
                       className="reveal-up bg-warm-white pt-8 sm:pt-9 px-7 sm:px-8 pb-7 rounded-photo-mobile sm:rounded-photo border border-line shadow-editorial flex flex-col justify-between"
@@ -218,16 +231,29 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
                             </span>
                           )}
                         </div>
-                        <div className="flex items-baseline gap-2 mb-5">
-                          <p className="font-body text-lg font-semibold text-deep">
-                            {pkg.price ? `₦${pkg.price.toLocaleString()}` : "Bespoke Quote"}
-                          </p>
-                          {(pkg as any).originalPrice && (
-                            <span className="font-body text-xs text-muted line-through">
-                              ₦{(pkg as any).originalPrice.toLocaleString()}
-                            </span>
-                          )}
-                        </div>
+                        {session.slug === "family" && famPkg ? (
+                          <div className="space-y-1 mb-5 text-xs font-body bg-cream/60 p-3 rounded-xl border border-line">
+                            <div className="flex items-center justify-between">
+                              <span className="text-muted">Family of {studioConfig.family.tierAMin} to {studioConfig.family.tierAMax}:</span>
+                              <strong className="font-mono text-deep text-sm">₦{famPkg.priceTierA.toLocaleString()}</strong>
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <span className="text-muted">Family of {studioConfig.family.tierBMin} to {studioConfig.family.tierBMax}:</span>
+                              <strong className="font-mono text-deep text-sm">₦{famPkg.priceTierB.toLocaleString()}</strong>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-baseline gap-2 mb-5">
+                            <p className="font-body text-lg font-semibold text-deep">
+                              {pkg.price ? `₦${pkg.price.toLocaleString()}` : "Bespoke Quote"}
+                            </p>
+                            {(pkg as any).originalPrice && (
+                              <span className="font-body text-xs text-muted line-through">
+                                ₦{(pkg as any).originalPrice.toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <ul className="space-y-2.5 font-body text-xs text-brown/90 mb-6">
                           {(pkg.inclusions || []).map((inc: string, i: number) => (
                             <li key={i} className="flex items-start gap-2.5">
@@ -249,8 +275,24 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
                         </Link>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
+
+                {session.slug === "family" && (
+                  <div className="p-4 sm:p-5 rounded-2xl bg-cream/70 border border-line text-xs text-brown/90 space-y-1.5">
+                    <p>
+                      <strong className="text-deep">Group Size &amp; Add-ons:</strong> Families of more than{" "}
+                      {studioConfig.family.tierBMax} are quoted separately. Extra edited pictures are{" "}
+                      ₦{studioConfig.family.extraPictureTierAFee.toLocaleString()} (2–7) or{" "}
+                      ₦{studioConfig.family.extraPictureTierBFee.toLocaleString()} (8–15). Home sessions within Abuja are{" "}
+                      +₦{studioConfig.family.homeAbujaLogisticsFee.toLocaleString()} (outside Abuja quoted on request).
+                    </p>
+                    <p>
+                      <strong className="text-deep">Raw Files Policy:</strong> {studioConfig.rawFilesRule}
+                    </p>
+                  </div>
+                )}
               </section>
 
               {/* 4. How the Session Works */}

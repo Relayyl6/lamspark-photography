@@ -247,6 +247,9 @@ function wrapAtelierEmail({
       <p style="margin:18px 0 0 0;font-size:13px;color:#6E6359;line-height:1.55;">
         Questions? <a href="${esc(STUDIO_BUSINESS_INFO.whatsappUrl)}?text=${encodeURIComponent(`Hello Osemene, reaching out regarding booking ${ctx.referenceCode}`)}" style="color:#B8893A;font-weight:700;text-decoration:underline;">WhatsApp Osemene</a>.
       </p>
+      <p style="margin:8px 0 0 0;font-size:11.5px;color:#8A7E72;line-height:1.5;">
+        Tip: Check your spam or promotions folder if you don&apos;t see future studio updates in your primary inbox.
+      </p>
     </div>
 
     ${extraHtml ? `<div style="margin-top:20px;">${extraHtml}</div>` : ""}
@@ -368,6 +371,7 @@ export function renderBookingEmail(
       };
     }
 
+    case "session_complete":
     case "receipt_issued": {
       const receiptInner = buildCrispFinancialDocumentInner(ctx, "receipt");
       return {

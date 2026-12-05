@@ -34,17 +34,32 @@ export interface AddOnItem {
   description?: string;
 }
 
+export interface DayOfChargeItem {
+  id: string;
+  label: string;
+  amount: number;
+  note?: string;
+  preset?: "additional_people" | "extra_pictures" | "lateness" | "custom";
+  meta?: Record<string, any>;
+  createdAt: string;
+  createdBy?: string;
+}
+
 export interface BookingAnswers {
   purpose: string;
   feeling?: string;
   // Session specifics
   packageId?: string;
-  peopleCount?: number; // for family / group
+  peopleCount?: number; // for family / group (booked headcount)
+  familyTier?: "tierA" | "tierB" | "quote";
+  familyTierLabel?: string;
   childName?: string;
   childAge?: number | string;
   partnerName?: string;
   weeksPregnant?: number | string;
-  locationType?: "studio" | "outside" | "both";
+  locationType?: "studio" | "home" | "outside" | "both";
+  locationDetail?: string;
+  homeZone?: "abuja" | "outside";
   preferredMonth?: string;
   priorityEditing?: boolean;
   selectedAddOns?: string[]; // IDs of add-ons
@@ -57,11 +72,19 @@ export interface BookingAnswers {
   additionalChildCount?: number;
   outfits?: number;
   outfitCount?: number;
+  outfitsText?: string;
+  moodBoardUrl?: string;
+  privacyChoice?: "yes" | "no";
+  privacyFee?: number;
+  termsVersion?: string;
+  termsAgreedAt?: string;
+  termsAgreedLabel?: string;
   selectedDate?: string;
   timeSlot?: string;
   packageName?: string;
   agreedPrice?: number;
   notes?: string;
+  day_of_charges?: DayOfChargeItem[];
 }
 
 export interface EstimateLineItem {

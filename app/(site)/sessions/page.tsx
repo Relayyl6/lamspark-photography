@@ -55,7 +55,7 @@ export default async function SessionsIndexPage() {
                 How Our Two-Step Pricing Works
               </h3>
               <p className="font-body text-xs sm:text-sm text-brown/80 mt-2 max-w-xl">
-                We believe in complete transparency. Our collections show starting rates above, and our personal estimate engine calculates the exact total, deposit (70% or 50% for maternity), and balance based on your specific family members, outfits, and timing.
+                We believe in complete transparency. Our collections show starting rates above, and our booking configurator calculates the exact total, 70% deposit, and 30% shoot-day balance based on your group size, outfits, and studio or Abuja home location. Please note: we do not release our raw files.
               </p>
             </div>
             <Link

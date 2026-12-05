@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { calculateEstimate } from "@/lib/estimate/engine";
 import { getLiveSessionTypes, getLivePackages } from "@/lib/catalog/live";
+import { getServerStudioConfig } from "@/lib/studio-config-server";
 import { BookingAnswers, SessionTypeSlug } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +22,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const [liveSessions, livePackages] = await Promise.all([
+    const [liveSessions, livePackages, studioConfig] = await Promise.all([
       getLiveSessionTypes(),
       getLivePackages(sessionType),
+      getServerStudioConfig(),
     ]);
 
     const estimate = calculateEstimate(
@@ -31,7 +33,8 @@ export async function POST(req: NextRequest) {
       answers || {},
       packageId,
       livePackages,
-      liveSessions[sessionType]
+      liveSessions[sessionType],
+      studioConfig
     );
 
     return NextResponse.json({

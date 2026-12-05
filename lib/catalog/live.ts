@@ -1,5 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 import { SESSION_TYPES, PACKAGES, SessionTypeMeta } from "@/lib/catalog/seed";
+import { getServerStudioConfig } from "@/lib/studio-config-server";
 import type { SessionTypeSlug, PackageItem } from "@/lib/types";
 
 export async function getLiveSessionTypes(): Promise<Record<SessionTypeSlug, SessionTypeMeta>> {
@@ -8,14 +9,19 @@ export async function getLiveSessionTypes(): Promise<Record<SessionTypeSlug, Ses
     if (!dbUrl) return SESSION_TYPES;
 
     const sql = neon(dbUrl);
-    const overrides = await sql.query(`SELECT * FROM session_override`).catch(() => []);
+    const [overrides, cfg] = await Promise.all([
+      sql.query(`SELECT * FROM session_override`).catch(() => []),
+      getServerStudioConfig(sql),
+    ]);
     const map = new Map(overrides.map((o: any) => [o.slug, o]));
 
     const result: any = {};
     for (const [key, st] of Object.entries(SESSION_TYPES)) {
       const ov: any = map.get(st.slug);
       let tierLowestPrice: number | null = null;
-      if (Array.isArray(ov?.package_tiers) && ov.package_tiers.length > 0) {
+      if (st.slug === "family" && cfg.family?.packages?.length > 0) {
+        tierLowestPrice = Math.min(...cfg.family.packages.map((p) => p.priceTierA));
+      } else if (Array.isArray(ov?.package_tiers) && ov.package_tiers.length > 0) {
         const tierPrices = ov.package_tiers
           .map((t: any) => (t.promoPrice ? Number(t.promoPrice) : Number(t.price)))
           .filter((p: number) => !isNaN(p) && p > 0);
@@ -24,7 +30,6 @@ export async function getLiveSessionTypes(): Promise<Record<SessionTypeSlug, Ses
         }
       }
 
-      // If package tiers are configured in the studio, their lowest tier price takes precedence as the live starting price
       const effectiveFrom = tierLowestPrice ?? ov?.price_override ?? st.fromPrice;
 
       result[key] = {
@@ -32,8 +37,8 @@ export async function getLiveSessionTypes(): Promise<Record<SessionTypeSlug, Ses
         heroImage: ov?.cover_image_url || st.heroImage,
         fromPrice: effectiveFrom,
         promoPrice: ov?.promo_price ?? null,
-        depositPercent: ov?.deposit_percent ?? st.defaultDepositPercent,
-        defaultDepositPercent: ov?.deposit_percent ?? st.defaultDepositPercent,
+        depositPercent: cfg.depositPercent || 70,
+        defaultDepositPercent: cfg.depositPercent || 70,
         standardDeliveryDays: ov?.delivery_days || st.standardDeliveryDays,
       };
     }
@@ -51,22 +56,23 @@ export async function getLivePackages(sessionSlug?: string): Promise<PackageItem
     }
 
     const sql = neon(dbUrl);
-    const query = sessionSlug
-      ? `SELECT slug, package_tiers FROM session_override WHERE slug = '${sessionSlug.replace(/[^a-z0-9_-]/g, "")}'`
-      : `SELECT slug, package_tiers FROM session_override`;
-    
-    const rows = await sql.query(query).catch(() => []);
-    
-    let livePackages: PackageItem[] = [];
+    const [rows, cfg] = await Promise.all([
+      sessionSlug
+        ? sql.query(`SELECT slug, package_tiers FROM session_override WHERE slug = $1`, [sessionSlug]).catch(() => [])
+        : sql.query(`SELECT slug, package_tiers FROM session_override`).catch(() => []),
+      getServerStudioConfig(sql),
+    ]);
+
+    const overrideBySlug = new Map<string, PackageItem[]>();
     for (const row of rows) {
       if (Array.isArray(row.package_tiers) && row.package_tiers.length > 0) {
-        livePackages.push(
-          ...row.package_tiers.map((t: any) => ({
+        overrideBySlug.set(
+          row.slug,
+          row.package_tiers.map((t: any) => ({
             id: t.id || `${row.slug}-${t.name.toLowerCase().replace(/\s+/g, "-")}`,
             sessionType: row.slug as SessionTypeSlug,
             name: t.name,
             price: t.promoPrice ? t.promoPrice : t.price,
-            originalPrice: t.promoPrice ? t.price : null,
             badge: t.badge || undefined,
             sort: t.sort || 1,
             deliveryDaysText: t.deliveryDaysText || "7 to 10 working days",
@@ -76,11 +82,29 @@ export async function getLivePackages(sessionSlug?: string): Promise<PackageItem
       }
     }
 
-    if (livePackages.length > 0) {
-      return livePackages;
+    // Build dynamic Family packages from studio_config unless specifically overridden otherwise
+    const familyConfigPackages: PackageItem[] = cfg.family.packages.map((fp, idx) => ({
+      id: fp.id,
+      sessionType: "family",
+      name: fp.name,
+      price: fp.priceTierA,
+      badge: fp.badge || undefined,
+      sort: idx + 1,
+      deliveryDaysText: "7 to 10 working days",
+      inclusions: fp.inclusions,
+    }));
+
+    if (sessionSlug) {
+      if (sessionSlug === "family") return familyConfigPackages;
+      return overrideBySlug.get(sessionSlug) || PACKAGES.filter((p) => p.sessionType === sessionSlug);
     }
 
-    return sessionSlug ? PACKAGES.filter((p) => p.sessionType === sessionSlug) : PACKAGES;
+    let merged = PACKAGES.filter((p) => p.sessionType !== "family").concat(familyConfigPackages);
+    for (const [slug, pkgs] of overrideBySlug.entries()) {
+      if (slug === "family") continue;
+      merged = merged.filter((p) => p.sessionType !== slug).concat(pkgs);
+    }
+    return merged;
   } catch {
     return sessionSlug ? PACKAGES.filter((p) => p.sessionType === sessionSlug) : PACKAGES;
   }

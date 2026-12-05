@@ -139,7 +139,7 @@ function PortfolioCardImage({
 export default function PortfolioPage() {
   const [galleries, setGalleries] = useState<NeonGallery[]>([]);
   const [allItems, setAllItems] = useState<GalleryImage[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string>("All");
+  const [selectedCategory, setSelectedCategory] = useState<string>("");
   const [activeImageIndex, setActiveImageIndex] = useState<number | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -178,7 +178,11 @@ export default function PortfolioPage() {
             );
             if (matched) {
               setSelectedCategory(matched.title);
+            } else if (data.galleries.length > 0) {
+              setSelectedCategory(data.galleries[0].title);
             }
+          } else if (data.galleries.length > 0) {
+            setSelectedCategory(data.galleries[0].title);
           }
 
           // Flatten gallery items into uniform GalleryImage format
@@ -209,17 +213,14 @@ export default function PortfolioPage() {
     loadPortfolio();
   }, []);
 
-  // Distinct events list from database
-  const categories = ["All", ...galleries.map((g) => g.title)];
+  // Distinct events list from database (single category selection only; no "All" option)
+  const categories = galleries.map((g) => g.title);
+  const effectiveCategory = selectedCategory || categories[0] || "";
 
-  const filteredImages =
-    selectedCategory === "All"
-      ? allItems
-      : allItems.filter((img) => img.category === selectedCategory);
+  const filteredImages = allItems.filter((img) => img.category === effectiveCategory);
 
-  // Concise label helper for clean pill display across all 9 distinct events
+  // Concise label helper for clean pill display across all distinct events
   function getPillDisplayLabel(cat: string) {
-    if (cat === "All") return "All Events";
     if (cat.includes("Jessica")) return "Jessica & Tunji";
     if (cat.includes("Woodhall")) return "Woodhall MOU";
     if (cat.includes("Studio Atelier")) return "Studio Atelier";
@@ -282,11 +283,8 @@ export default function PortfolioPage() {
                   <span>Events:</span>
                 </span>
                 {categories.map((cat) => {
-                  const count =
-                    cat === "All"
-                      ? allItems.length
-                      : allItems.filter((img) => img.category === cat).length;
-                  const isSelected = selectedCategory === cat;
+                  const count = allItems.filter((img) => img.category === cat).length;
+                  const isSelected = effectiveCategory === cat;
                   const displayLabel = getPillDisplayLabel(cat);
 
                   return (

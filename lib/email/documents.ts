@@ -55,11 +55,26 @@ function buildBookingSummaryLines(ctx: BookingEmailContext): { label: string; va
     label: "Location",
     value: ctx.locationDetail || STUDIO_BUSINESS_INFO.location,
   });
+  if (ctx.answers?.outfitsText) {
+    details.push({ label: "Outfits Plan", value: String(ctx.answers.outfitsText) });
+  }
   if (ctx.answers?.outfitCount) {
     details.push({ label: "Outfits", value: `${ctx.answers.outfitCount} outfit(s)` });
   }
   if (ctx.answers?.peopleCount) {
-    details.push({ label: "Participants", value: `${ctx.answers.peopleCount} person(s)` });
+    details.push({
+      label: "Group Size",
+      value: `${ctx.answers.peopleCount} person(s)${ctx.answers?.familyTierLabel ? ` (${ctx.answers.familyTierLabel})` : ""}`,
+    });
+  }
+  if (ctx.answers?.privacyChoice) {
+    details.push({
+      label: "Image Sharing",
+      value: ctx.answers.privacyChoice === "no" ? "Keep private (No sharing)" : "Sharing allowed",
+    });
+  }
+  if (ctx.answers?.termsVersion) {
+    details.push({ label: "Terms Agreed", value: `v${ctx.answers.termsVersion}` });
   }
   if (ctx.answers?.age || ctx.answers?.ages) {
     details.push({ label: "Age(s)", value: String(ctx.answers.age || ctx.answers.ages) });
@@ -195,7 +210,7 @@ export function buildCrispFinancialDocumentInner(
         </div>
         <div style="font-size:12px;color:#374151;line-height:1.6;">
           ${serviceDetails
-            .filter((d) => ["Session", "Package", "Date", "Time", "Location", "Outfits", "Participants", "Age(s)", "Guest Count", "Couple"].includes(d.label))
+            .filter((d) => ["Session", "Package", "Date", "Time", "Location", "Group Size", "Outfits", "Outfits Plan", "Image Sharing", "Terms Agreed", "Age(s)", "Guest Count", "Couple"].includes(d.label))
             .map((d) => `<strong>${esc(d.label)}:</strong> ${esc(d.value)}`)
             .join("<br/>")}
         </div>

@@ -27,25 +27,21 @@ import {
   Mail,
   ChevronLeft,
   ChevronRight,
+  Printer,
 } from "lucide-react";
 import { extractDateAndSlotWAT, parseSlotToTimestampsWAT } from "@/lib/booking-time";
+import { STANDARD_BOOKING_SLOTS, normalizeSlotKey } from "@/lib/studio-config";
 import { StudioCalendarManager } from "./StudioCalendarManager";
+import { EnquiryFinanceAndChargesPanel } from "./EnquiryFinanceAndChargesPanel";
 
-const STUDIO_TIME_SLOTS = [
-  { id: "09:30 AM", label: "09:30 AM", period: "Morning" },
-  { id: "11:00 AM", label: "11:00 AM", period: "Morning" },
-  { id: "01:30 PM", label: "01:30 PM", period: "Afternoon" },
-  { id: "03:00 PM", label: "03:00 PM", period: "Afternoon" },
-  { id: "04:30 PM", label: "04:30 PM", period: "Afternoon" },
-  { id: "05:30 PM", label: "05:30 PM", period: "Evening" },
-];
+const STUDIO_TIME_SLOTS = STANDARD_BOOKING_SLOTS;
 
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : `${n}`;
 }
 
 function normalizeSlot(s: string): string {
-  return (s || "").trim().toUpperCase().replace(/^0/, "");
+  return normalizeSlotKey(s);
 }
 
 function normalizeDate(d: string): string {
@@ -617,6 +613,28 @@ export function BookingsTracker() {
                       <Eye className="w-3 h-3" />
                       <span>Details</span>
                     </button>
+
+                    <a
+                      href={`/api/booking/document?ref=${encodeURIComponent(b.reference_code)}&type=invoice`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1.5 rounded-full bg-cream hover:bg-warm-white border border-line text-deep text-xs font-body font-semibold transition-all inline-flex items-center gap-1 shrink-0"
+                      title="Open Printable Invoice"
+                    >
+                      <Printer className="w-3 h-3 text-gold" />
+                      <span>Invoice</span>
+                    </a>
+
+                    <a
+                      href={`/api/booking/document?ref=${encodeURIComponent(b.reference_code)}&type=receipt`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1.5 rounded-full bg-cream hover:bg-warm-white border border-line text-deep text-xs font-body font-semibold transition-all inline-flex items-center gap-1 shrink-0"
+                      title="Open Official Receipt"
+                    >
+                      <Printer className="w-3 h-3 text-emerald-700" />
+                      <span>Receipt</span>
+                    </a>
                   </div>
 
                   <div className="flex items-center gap-1.5 flex-wrap justify-end">
@@ -907,6 +925,9 @@ export function BookingsTracker() {
                   Are you sure you want to permanently delete this booking for{" "}
                   <strong>{bookingToDelete.client.name}</strong> ({bookingToDelete.session_type} Session)? This will release the calendar slot and permanently remove all associated records from Neon DB. This cannot be undone.
                 </p>
+                <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5 mt-2">
+                  Note: Deleting a booking removes it on the studio side only. Because clients store a saved copy in their browser&apos;s local storage, this booking can still appear on that client&apos;s device.
+                </p>
               </div>
             </div>
 
@@ -1067,20 +1088,51 @@ export function BookingsTracker() {
               )}
             </div>
 
+            {/* Complete Details, Day-of Charges, Bespoke Quote, Invoice/Receipt & Lifecycle Emails */}
+            <EnquiryFinanceAndChargesPanel
+              enquiryId={detailBooking.enquiry_id}
+              referenceCode={detailBooking.reference_code}
+              sessionType={detailBooking.session_type}
+              locationType={detailBooking.location_type}
+              locationDetail={detailBooking.location_detail}
+              answers={(detailBooking as any).answers || {}}
+              agreedPrice={detailBooking.agreed_price}
+              depositAmount={detailBooking.deposit_recorded}
+              balanceDue={detailBooking.balance_due}
+              customQuote={Boolean((detailBooking as any).custom_quote)}
+              emailLogs={(detailBooking as any).email_logs || []}
+              onUpdated={(patch) => {
+                const updated: any = {
+                  ...detailBooking,
+                  agreed_price: patch.agreed_price,
+                  deposit_recorded: patch.deposit_amount,
+                  balance_due: patch.balance_amount,
+                  answers: patch.answers,
+                };
+                setDetailBooking(updated);
+                setBookings((prev) => prev.map((x) => (x.id === detailBooking.id ? updated : x)));
+              }}
+            />
+
             {/* Modal Footer Actions */}
             <div className="pt-3 border-t border-line flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  const b = detailBooking;
-                  setDetailBooking(null);
-                  setBookingToDelete(b);
-                }}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-body font-semibold transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete Booking</span>
-              </button>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const b = detailBooking;
+                    setDetailBooking(null);
+                    setBookingToDelete(b);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-body font-semibold transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Booking</span>
+                </button>
+                <p className="text-[10px] text-muted">
+                  Deletes studio record only; client browser localStorage retains its copy.
+                </p>
+              </div>
 
               <div className="flex items-center gap-2 justify-end">
                 <button

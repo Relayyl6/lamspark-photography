@@ -26,6 +26,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { WhatsAppStatusStrip, type WhatsAppClientStatus } from "./WhatsAppStatusStrip";
+import { PolicyAndPricingConfigPanel } from "./PolicyAndPricingConfigPanel";
 
 interface SettingsData {
   bankDetails: {
@@ -860,6 +861,9 @@ export function SettingsManager() {
           </span>
         </div>
       </div>
+
+      {/* 6. FAMILY TIER PRICING, POLICY TOGGLES & TERMS CONFIG */}
+      <PolicyAndPricingConfigPanel />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
-import { dispatchBookingEmail } from "@/lib/email/mailer";
+import { syncLifecycleEmailsForEnquiry, ensureEmailLogTables } from "@/lib/email/lifecycle";
 
 const sql = neon(process.env.DATABASE_URL!);
 
@@ -11,6 +11,8 @@ export async function GET() {
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
+    await ensureEmailLogTables(sql).catch(() => {});
+
     const rawEnquiries = await sql.query(`
       SELECT 
         e.id,
@@ -44,7 +46,8 @@ export async function GET() {
         est.total as estimate_total,
         est.deposit_percent as estimate_deposit_percent,
         est.deposit_amount as estimate_deposit_amount,
-        est.balance_amount as estimate_balance_amount
+        est.balance_amount as estimate_balance_amount,
+        el.email_logs
       FROM enquiry e
       LEFT JOIN client c ON e.client_id = c.id
       LEFT JOIN LATERAL (
@@ -59,14 +62,27 @@ export async function GET() {
         WHERE payment.enquiry_id = e.id AND payment.kind = 'deposit'
         ORDER BY created_at DESC LIMIT 1
       ) p ON true
+      LEFT JOIN LATERAL (
+        SELECT json_agg(
+          json_build_object(
+            'email_type', email_type,
+            'status', status,
+            'attempt_count', attempt_count,
+            'resend_count', resend_count,
+            'last_error', last_error,
+            'sent_at', sent_at,
+            'updated_at', updated_at
+          ) ORDER BY created_at ASC
+        ) as email_logs
+        FROM email_log
+        WHERE email_log.enquiry_id = e.id
+      ) el ON true
       ORDER BY e.created_at DESC
     `);
 
     const enquiries = rawEnquiries.map((e: any) => {
       const answers = typeof e.answers === "string" ? JSON.parse(e.answers) : (e.answers || {});
-      const depositPercent =
-        Number(e.estimate_deposit_percent) ||
-        (e.session_type === "maternity" || e.session_type === "motherhood-bundle" ? 50 : 70);
+      const depositPercent = Number(e.estimate_deposit_percent) || 70;
       const agreedPrice =
         e.estimate_total != null
           ? Number(e.estimate_total)
@@ -117,6 +133,7 @@ export async function GET() {
           bankReference: e.bank_reference,
           aiCheck: e.ai_check,
         } : undefined,
+        email_logs: Array.isArray(e.email_logs) ? e.email_logs : [],
         created_at: e.created_at,
         updated_at: e.updated_at,
       };
@@ -191,18 +208,14 @@ export async function PUT(req: NextRequest) {
       ).catch(() => {});
     }
 
-    // Dispatch tailored Kanban update / Invoice / Official Receipt email to client & studio owner
-    if (prevStage !== stage) {
-      const emailEvent =
-        stage === "deposit_paid"
-          ? "deposit_confirmed"
-          : stage === "delivered" || stage === "closed"
-          ? "receipt_issued"
-          : "stage_updated";
-      await dispatchBookingEmail(sql, emailEvent, { enquiryId: id });
-    }
+    // State-based idempotent lifecycle email sync:
+    // Catches up skipped stages in order, ignores backward moves, and retries failed sends cleanly.
+    const emailSync = await syncLifecycleEmailsForEnquiry(sql, {
+      enquiryId: id,
+      stage,
+    });
 
-    return NextResponse.json({ enquiry: result[0] });
+    return NextResponse.json({ enquiry: result[0], emailSync });
   } catch (err: any) {
     console.error("[kanban PUT]", err);
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -275,7 +288,10 @@ export async function POST(req: NextRequest) {
       ]
     );
 
-    await dispatchBookingEmail(sql, "stage_updated", { enquiryId: newEnquiry[0].id });
+    await syncLifecycleEmailsForEnquiry(sql, {
+      enquiryId: newEnquiry[0].id,
+      stage: stage || "deposit_reported",
+    });
 
     return NextResponse.json({ enquiry: newEnquiry[0] }, { status: 201 });
   } catch (err: any) {

@@ -43,21 +43,16 @@ const CATEGORIES = [
   { id: "maternity", slug: "maternity", label: "Maternity" },
 ];
 
-const STANDARD_TIME_SLOTS = [
-  "09:30 AM",
-  "11:00 AM",
-  "01:30 PM",
-  "03:00 PM",
-  "04:30 PM",
-  "05:30 PM",
-];
+import { STANDARD_BOOKING_SLOTS, normalizeSlotKey } from "@/lib/studio-config";
+
+const STANDARD_TIME_SLOTS = STANDARD_BOOKING_SLOTS.map((s) => s.id);
 
 function pad(n: number): string {
   return n < 10 ? `0${n}` : `${n}`;
 }
 
 function normalizeSlot(s: string): string {
-  return (s || "").trim().toUpperCase().replace(/^0/, "");
+  return normalizeSlotKey(s);
 }
 
 function normalizeDate(d: string): string {

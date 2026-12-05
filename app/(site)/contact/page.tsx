@@ -25,11 +25,11 @@ interface ConciergeContent {
 }
 
 const DEFAULT_CONTENT: ConciergeContent = {
-  phone: "+234 816 789 2044",
-  email: "concierge@lamsparks.com",
-  whatsapp: "+234 816 789 2044",
-  address: "Abuja, Nigeria · On-Location & Arranged Sets",
-  hours: "Tue – Sat: 9:00 AM – 6:30 PM (WAT)",
+  phone: "+234 813 084 7299",
+  email: "Lamsparksphotography@gmail.com",
+  whatsapp: "+234 813 084 7299",
+  address: "Abuja, Nigeria · Rented studio space confirmed after booking & Abuja Home Sessions",
+  hours: "Mon – Sat: 9:00 AM – 6:00 PM (WAT)",
 };
 
 export default function ContactPage() {
@@ -38,28 +38,30 @@ export default function ContactPage() {
 
   // Hydrate live content from Neon DB if configured
   useEffect(() => {
-    fetch("/api/content")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && data.content) {
-          const c = data.content;
-          setContent((prev) => ({
-            phone: c.concierge_phone_primary || prev.phone,
-            email: c.concierge_email || prev.email,
-            whatsapp: c.concierge_whatsapp || c.concierge_phone_primary || prev.whatsapp,
-            address: c.studio_address || prev.address,
-            hours: c.studio_hours || prev.hours,
-          }));
-          if (Array.isArray(c.philosophy_photos) && c.philosophy_photos.length > 0) {
-            setPhilosophyPhotos(c.philosophy_photos);
-          }
-        }
-      })
-      .catch(() => {});
+    Promise.all([
+      fetch("/api/content").then((res) => res.json()).catch(() => null),
+      fetch("/api/config").then((res) => res.json()).catch(() => null),
+    ]).then(([contentData, configData]) => {
+      const c = contentData?.success && contentData?.content ? contentData.content : {};
+      const cfg = configData?.success && configData?.config ? configData.config : {};
+      setContent((prev) => ({
+        phone: c.concierge_phone_primary || cfg.contactPhone || prev.phone,
+        email:
+          (cfg.contactEmail && cfg.contactEmail !== "concierge@lamsparks.com" ? cfg.contactEmail : null) ||
+          (c.concierge_email && c.concierge_email !== "concierge@lamsparks.com" ? c.concierge_email : null) ||
+          prev.email,
+        whatsapp: c.concierge_whatsapp || cfg.contactWhatsapp || c.concierge_phone_primary || prev.whatsapp,
+        address: c.studio_address || cfg.studioLocationNote || prev.address,
+        hours: c.studio_hours || prev.hours,
+      }));
+      if (Array.isArray(c.philosophy_photos) && c.philosophy_photos.length > 0) {
+        setPhilosophyPhotos(c.philosophy_photos);
+      }
+    });
   }, []);
 
   const cleanWhatsappDigits = content.whatsapp.replace(/\D/g, "");
-  const whatsappUrl = `https://wa.me/${cleanWhatsappDigits || "2348167892044"}?text=${encodeURIComponent(
+  const whatsappUrl = `https://wa.me/${cleanWhatsappDigits || "2348130847299"}?text=${encodeURIComponent(
     "Hello LamSparks Concierge, I would like to inquire regarding portrait reservations."
   )}`;
 

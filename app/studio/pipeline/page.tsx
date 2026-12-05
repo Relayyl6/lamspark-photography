@@ -24,8 +24,10 @@ import {
   ArrowRight,
   DollarSign,
   FileText,
+  Printer,
 } from "lucide-react";
 import Link from "next/link";
+import { EnquiryFinanceAndChargesPanel } from "@/components/studio/EnquiryFinanceAndChargesPanel";
 
 const STAGES_LIST: { id: PipelineStage; label: string }[] = [
   { id: "enquiry", label: "New Enquiry" },
@@ -344,11 +346,7 @@ export default function PipelinePage() {
               </div>
 
               {(() => {
-                const depositPct =
-                  selectedEnquiry.deposit_percent ||
-                  (selectedEnquiry.session_type === "maternity" || selectedEnquiry.session_type === "motherhood-bundle"
-                    ? 50
-                    : 70);
+                const depositPct = selectedEnquiry.deposit_percent || 70;
                 const agreedTotal = selectedEnquiry.agreed_price || 0;
                 const depositReq =
                   selectedEnquiry.deposit_amount != null
@@ -422,6 +420,32 @@ export default function PipelinePage() {
                 </div>
               )}
             </div>
+
+            {/* Full Details, Bespoke Quote Setter, Day-of Charges & Lifecycle Emails */}
+            <EnquiryFinanceAndChargesPanel
+              enquiryId={selectedEnquiry.id}
+              referenceCode={selectedEnquiry.reference_code}
+              sessionType={selectedEnquiry.session_type}
+              locationType={selectedEnquiry.answers?.locationType}
+              locationDetail={(selectedEnquiry.answers as any)?.locationDetail}
+              answers={selectedEnquiry.answers || {}}
+              agreedPrice={selectedEnquiry.agreed_price || 0}
+              depositAmount={selectedEnquiry.deposit_amount || 0}
+              balanceDue={selectedEnquiry.balance_amount ?? Math.max(0, (selectedEnquiry.agreed_price || 0) - (selectedEnquiry.deposit_amount || 0))}
+              customQuote={Boolean(selectedEnquiry.custom_quote)}
+              emailLogs={(selectedEnquiry as any).email_logs || []}
+              onUpdated={(patch) => {
+                const updated: EnquiryRecord = {
+                  ...selectedEnquiry,
+                  agreed_price: patch.agreed_price,
+                  deposit_amount: patch.deposit_amount,
+                  balance_amount: patch.balance_amount,
+                  answers: patch.answers as any,
+                };
+                setSelectedEnquiry(updated);
+                setEnquiries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+              }}
+            />
 
             {/* Pipeline Stage Transition Controller */}
             <div className="space-y-3 pt-2 border-t border-line">
@@ -561,6 +585,16 @@ export default function PipelinePage() {
               ) : <div />}
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                <a
+                  href={`/api/booking/document?ref=${encodeURIComponent(selectedEnquiry.reference_code)}&type=invoice`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 bg-cream hover:bg-gold/20 border border-line text-deep font-body text-xs uppercase tracking-wider font-semibold px-4 py-2.5 rounded-xl transition-all shadow-sm"
+                >
+                  <Printer className="w-4 h-4 text-gold" />
+                  <span>Print Invoice</span>
+                </a>
+
                 <a
                   href={
                     (selectedEnquiry as any).whatsapp

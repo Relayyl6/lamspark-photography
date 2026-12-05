@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
 import { expireStaleHeldBookings, extractDateAndSlotWAT, HOLD_DURATION_MS } from "@/lib/booking-hold";
 import { dispatchBookingEmail } from "@/lib/email/mailer";
+import { syncLifecycleEmailsForEnquiry, ensureEmailLogTables } from "@/lib/email/lifecycle";
 import { formatReadableDateWAT } from "@/lib/email/documents";
 
 const sql = neon(process.env.DATABASE_URL!);
@@ -14,6 +15,7 @@ export async function GET() {
 
   try {
     await expireStaleHeldBookings(sql);
+    await ensureEmailLogTables(sql).catch(() => {});
 
     const rawBookings = await sql.query(`
       SELECT 
@@ -29,6 +31,8 @@ export async function GET() {
         b.updated_at,
         e.reference_code,
         e.session_type,
+        e.package_id,
+        e.custom_quote,
         e.purpose_text,
         e.feeling_text,
         e.stage as enquiry_stage,
@@ -46,7 +50,8 @@ export async function GET() {
         es.deposit_percent as estimate_deposit_percent,
         es.deposit_amount as estimate_deposit_amount,
         es.balance_amount as estimate_balance_amount,
-        es.line_items as estimate_line_items
+        es.line_items as estimate_line_items,
+        el.email_logs
       FROM booking b
       JOIN enquiry e ON b.enquiry_id = e.id
       JOIN client c ON e.client_id = c.id
@@ -62,7 +67,22 @@ export async function GET() {
         WHERE estimate_snapshot.enquiry_id = e.id
         ORDER BY created_at DESC LIMIT 1
       ) es ON true
-      ORDER BY b.shoot_start ASC
+      LEFT JOIN LATERAL (
+        SELECT json_agg(
+          json_build_object(
+            'email_type', email_type,
+            'status', status,
+            'attempt_count', attempt_count,
+            'resend_count', resend_count,
+            'last_error', last_error,
+            'sent_at', sent_at,
+            'updated_at', updated_at
+          ) ORDER BY created_at ASC
+        ) as email_logs
+        FROM email_log
+        WHERE email_log.enquiry_id = e.id
+      ) el ON true
+      ORDER BY b.created_at DESC, b.shoot_start DESC
     `);
 
     const bookings = rawBookings.map((b: any) => {
@@ -112,6 +132,10 @@ export async function GET() {
         bank_reference: b.bank_reference,
         payment_status: b.payment_status || null,
         line_items: Array.isArray(rawLineItems) ? rawLineItems : [],
+        day_of_charges: Array.isArray(answers.day_of_charges) ? answers.day_of_charges : [],
+        email_logs: Array.isArray(b.email_logs) ? b.email_logs : [],
+        package_id: b.package_id || answers.packageId || null,
+        custom_quote: Boolean(b.custom_quote),
         client: {
           id: b.client_id,
           name: b.client_name,
@@ -227,7 +251,11 @@ export async function PUT(req: NextRequest) {
           `UPDATE enquiry SET stage = 'delivered', stage_entered_at = NOW(), updated_at = NOW() WHERE id = $1`,
           [bookingRow.enquiry_id]
         ).catch(() => {});
-        await dispatchBookingEmail(sql, "receipt_issued", { bookingId: id });
+        await syncLifecycleEmailsForEnquiry(sql, {
+          enquiryId: bookingRow.enquiry_id,
+          stage: "delivered",
+          bookingId: id,
+        });
       } else if (status === "cancelled") {
         await sql.query(
           `UPDATE enquiry SET stage = 'lost', closed_at = NOW(), updated_at = NOW() WHERE id = $1`,

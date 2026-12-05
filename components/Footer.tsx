@@ -168,8 +168,8 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/legal/terms" className="hover:text-gold transition-colors whitespace-nowrap">
-                  Terms of Service
+                <Link href="/terms" className="hover:text-gold transition-colors whitespace-nowrap">
+                  Terms &amp; Conditions
                 </Link>
               </li>
               <li>

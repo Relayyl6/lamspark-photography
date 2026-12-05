@@ -19,15 +19,9 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { extractDateAndSlotWAT } from "@/lib/booking-time";
+import { STANDARD_BOOKING_SLOTS, normalizeSlotKey } from "@/lib/studio-config";
 
-const TIME_SLOTS = [
-  "09:30 AM",
-  "11:00 AM",
-  "01:30 PM",
-  "03:00 PM",
-  "04:30 PM",
-  "05:30 PM",
-];
+const TIME_SLOTS: string[] = STANDARD_BOOKING_SLOTS.map((s) => s.id);
 
 interface LiveSessionOption {
   slug: string;
@@ -63,7 +57,7 @@ function pad(n: number): string {
 }
 
 function normalizeSlot(s: string): string {
-  return (s || "").trim().toUpperCase().replace(/^0/, "");
+  return normalizeSlotKey(s);
 }
 
 function normalizeDate(d: string): string {
