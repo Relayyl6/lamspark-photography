@@ -3,7 +3,11 @@ import { neon } from "@neondatabase/serverless";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import type { DayOfChargeItem } from "@/lib/types";
 
-const sql = neon(process.env.DATABASE_URL!);
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+
+const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" } });
 
 async function recomputeSnapshot(enquiryId: string, overrideBaseTotal?: number) {
   const rows = await sql.query(
@@ -101,8 +105,8 @@ async function recomputeSnapshot(enquiryId: string, overrideBaseTotal?: number) 
     await sql.query(
       `UPDATE estimate_snapshot
        SET line_items = $1, total = $2, deposit_percent = $3, deposit_amount = $4, balance_amount = $5, updated_at = NOW()
-       WHERE id = $6`,
-      [JSON.stringify(mergedLineItems), newTotal, depositPercent, depositAmount, balanceAmount, r.snap_id]
+       WHERE enquiry_id = $6`,
+      [JSON.stringify(mergedLineItems), newTotal, depositPercent, depositAmount, balanceAmount, enquiryId]
     );
   } else {
     await sql.query(

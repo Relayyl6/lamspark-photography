@@ -106,8 +106,56 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const ref = searchParams.get("ref");
+    const refsParam = searchParams.get("refs");
     const availability = searchParams.get("availability");
     const month = searchParams.get("month"); // e.g. "2026-11"
+
+    // Batch verify saved device booking references so client devices purge studio-deleted bookings
+    if (refsParam !== null) {
+      const refList = refsParam
+        .split(",")
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      if (refList.length === 0) {
+        return NextResponse.json(
+          { success: true, activeBookings: {} },
+          { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
+        );
+      }
+
+      const foundRows = await sql.query(
+        `SELECT e.reference_code, e.stage, e.answers, b.shoot_start, b.status as booking_status, p.status as payment_status
+         FROM enquiry e
+         LEFT JOIN booking b ON b.enquiry_id = e.id
+         LEFT JOIN payment p ON p.enquiry_id = e.id AND p.kind = 'deposit'
+         WHERE UPPER(e.reference_code) = ANY($1::text[])`,
+        [refList]
+      );
+
+      const activeBookings: Record<string, any> = {};
+      for (const row of foundRows) {
+        const ans = typeof row.answers === "string" ? JSON.parse(row.answers) : row.answers || {};
+        const parsedSlot = row.shoot_start ? extractDateAndSlotWAT(row.shoot_start, ans) : null;
+        let status = "awaiting_deposit";
+        if (row.booking_status === "cancelled" || row.stage === "lost") status = "cancelled";
+        else if (row.booking_status === "completed" || row.stage === "delivered" || row.stage === "closed") status = "completed";
+        else if (row.booking_status === "confirmed" || row.stage === "deposit_paid" || row.stage === "confirmed") status = "confirmed";
+        else if (row.payment_status === "reported" || row.stage === "deposit_reported") status = "reported";
+        else if (row.booking_status === "expired") status = "expired";
+
+        activeBookings[String(row.reference_code).toUpperCase()] = {
+          status,
+          shootStart: row.shoot_start || (ans.selectedDate ? `${ans.selectedDate} at ${ans.timeSlot || ""}` : ""),
+          shootDateFormatted: parsedSlot?.date || ans.selectedDate || null,
+          shootTimeSlot: parsedSlot?.timeSlot || ans.timeSlot || null,
+        };
+      }
+
+      return NextResponse.json(
+        { success: true, activeBookings },
+        { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
+      );
+    }
 
     // Availability lookup
     if (availability === "true" || month) {
@@ -788,15 +836,16 @@ export async function PATCH(req: NextRequest) {
           [start, end, nextBookingStatus, booking_id]
         );
       } else {
+        const studioCfg = await getServerStudioConfig(sql);
         await sql.query(
           `INSERT INTO booking (
              id, enquiry_id, shoot_start, shoot_end, location_type, location_detail,
              status, reschedule_count, created_at, updated_at
            ) VALUES (
-             gen_random_uuid(), $1, $2, $3, 'studio', 'LamSparks Private Abuja Studio',
+             gen_random_uuid(), $1, $2, $3, 'studio', $5,
              $4, 1, NOW(), NOW()
            )`,
-          [enquiry_id, start, end, nextBookingStatus]
+          [enquiry_id, start, end, nextBookingStatus, studioCfg.studioLocationNote]
         );
       }
 

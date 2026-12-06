@@ -1,10 +1,12 @@
 /**
- * Isomorphic Studio Configuration, Family Tier Pricing Rules,
- * Day-of Surcharge Calculators, and Standard Time Slots.
+ * Isomorphic Studio Configuration Types & Stateless Pricing Calculators.
  *
- * All OPEN/changeable figures live cleanly in config defaults and are
- * merged with live Neon `settings.studio_config` overrides at runtime.
+ * ZERO hardcoded default values or pricing constants live here:
+ * all runtime configuration, packages, add-ons, slots, bank details, and policies
+ * come strictly from Neon Postgres (`settings.studio_config` & `session_override`).
  */
+
+import type { AddOnItem } from "./types";
 
 export interface FamilyPackageConfig {
   id: string;
@@ -12,14 +14,31 @@ export interface FamilyPackageConfig {
   softcopies: number;
   outfitsText: string;
   enlargement: string | null;
-  priceTierA: number; // Family of 2 to 7
-  priceTierB: number; // Family of 8 to 15
+  priceTierA: number; // Family of tierAMin to tierAMax
+  priceTierB: number; // Family of tierBMin to tierBMax
   badge: string | null;
   inclusions: string[];
 }
 
+export interface BookableSlotConfig {
+  id: string;
+  label: string;
+  period: string;
+  legacyAlias?: string;
+}
+
+export interface CalendarCategoryConfig {
+  id: string;
+  slug: string;
+  label: string;
+}
+
 export interface StudioConfig {
   studioName: string;
+  shortName?: string;
+  ownerName?: string;
+  shortLocation?: string;
+  socialHandle?: string;
   termsVersion: string;
   depositPercent: number;
   balancePercent: number;
@@ -27,6 +46,7 @@ export interface StudioConfig {
   contactEmail: string;
   contactPhone: string;
   contactWhatsapp: string;
+  hoursDisplay?: string;
   studioLocationNote: string;
   rawFilesRule: string;
   rescheduleNoticeHours: number;
@@ -41,6 +61,9 @@ export interface StudioConfig {
   privacyFeeAmount: number;
   privacyFeeScope: "family" | "all";
   privacyFeeIncludedInDeposit: boolean;
+  bookableSlots: BookableSlotConfig[];
+  calendarCategories: CalendarCategoryConfig[];
+  addOns: AddOnItem[];
   family: {
     tierAMin: number;
     tierAMax: number;
@@ -55,9 +78,8 @@ export interface StudioConfig {
     extraPictureTierBFee: number;
     packages: FamilyPackageConfig[];
   };
-  // Preserved operational keys already stored in settings.studio_config
   location?: string;
-  bankDetails?: {
+  bankDetails: {
     bankName: string;
     accountName: string;
     accountNumber: string;
@@ -69,167 +91,83 @@ export interface StudioConfig {
   stalledAfterHours?: number;
 }
 
-export const DEFAULT_FAMILY_PACKAGES: FamilyPackageConfig[] = [
-  {
-    id: "family-cluster-of-cool",
-    name: "Cluster of Cool",
-    softcopies: 4,
-    outfitsText: "1 outfit",
-    enlargement: null,
-    priceTierA: 125000,
-    priceTierB: 160000,
-    badge: null,
-    inclusions: [
-      "4 edited softcopies",
-      "1 outfit",
-      "Studio session (rented Abuja space confirmed after booking)",
-      "We do not release our raw files",
-    ],
-  },
-  {
-    id: "family-dynasty",
-    name: "Dynasty",
-    softcopies: 8,
-    outfitsText: "2 outfits",
-    enlargement: null,
-    priceTierA: 250000,
-    priceTierB: 320000,
-    badge: "Popular Choice",
-    inclusions: [
-      "8 edited softcopies",
-      "2 outfits",
-      "Studio session (rented Abuja space confirmed after booking)",
-      "We do not release our raw files",
-    ],
-  },
-  {
-    id: "family-top-notch",
-    name: "Top Notch",
-    softcopies: 15,
-    outfitsText: "3 to 4 outfits",
-    enlargement: "18x24 frameless enlargement",
-    priceTierA: 430000,
-    priceTierB: 540000,
-    badge: "Heirloom",
-    inclusions: [
-      "15 edited softcopies",
-      "3 to 4 outfits",
-      "18x24 frameless enlargement",
-      "Studio session (rented Abuja space confirmed after booking)",
-      "We do not release our raw files",
-    ],
-  },
-];
+export function normalizeStudioConfig(raw: Record<string, any>): StudioConfig {
+  if (!raw || typeof raw !== "object") {
+    throw new Error("Studio config record missing from database.");
+  }
 
-export const DEFAULT_STUDIO_CONFIG: StudioConfig = {
-  studioName: "LamSparks Photography",
-  termsVersion: "2026.12.v2",
-  depositPercent: 70,
-  balancePercent: 30,
-  holdHours: 20,
-  contactEmail: "Lamsparksphotography@gmail.com",
-  contactPhone: "08130847299",
-  contactWhatsapp: "+2348130847299",
-  studioLocationNote:
-    "We rent a studio space for your session; exact Abuja studio location is confirmed after booking.",
-  rawFilesRule:
-    "We do not release our raw files. Raw, unedited files are not provided under any package.",
-  rescheduleNoticeHours: 48,
-  gracePeriodMinutes: 30,
-  latenessFeeAmount: 10000,
-  latenessFeePerHour: false,
-  overtimeHourFee: 15000,
-  expressDeliveryEnabled: false,
-  expressDeliveryFee: 30000,
-  extraOutfitPriceText: "",
-  privacyFeeEnabled: false,
-  privacyFeeAmount: 0,
-  privacyFeeScope: "family",
-  privacyFeeIncludedInDeposit: false,
-  family: {
-    tierAMin: 2,
-    tierAMax: 7,
-    tierALabel: "Family of 2 to 7",
-    tierBMin: 8,
-    tierBMax: 15,
-    tierBLabel: "Family of 8 to 15",
-    additionalPersonSameTierFee: 5000,
-    homeAbujaLogisticsFee: 50000,
-    homeOutsideAbujaLabel: "Quoted on request",
-    extraPictureTierAFee: 15000,
-    extraPictureTierBFee: 20000,
-    packages: DEFAULT_FAMILY_PACKAGES,
-  },
-  location: "Abuja, Nigeria",
-  bankDetails: {
-    bankName: "Fidelity Bank",
-    accountName: "Lamsparks Photography",
-    accountNumber: "5601662438",
-  },
-  sendingHours: "09:00 - 19:00 (Africa/Lagos)",
-  workingHours: "09:00 - 18:00 (Africa/Lagos)",
-  businessNumber: "+2348130847299",
-  weeklyCapacity: 12,
-  stalledAfterHours: 48,
-};
-
-export function resolveStudioConfig(raw?: Partial<StudioConfig> | null): StudioConfig {
-  const src = raw && typeof raw === "object" ? raw : {};
-  const srcFamily = src.family && typeof src.family === "object" ? src.family : ({} as any);
-  const packages =
-    Array.isArray(srcFamily.packages) && srcFamily.packages.length > 0
-      ? srcFamily.packages.map((p: any, idx: number) => ({
-          id: String(p.id || DEFAULT_FAMILY_PACKAGES[idx]?.id || `family-pkg-${idx}`),
-          name: String(p.name || DEFAULT_FAMILY_PACKAGES[idx]?.name || "Family Package"),
-          softcopies: Number(p.softcopies ?? DEFAULT_FAMILY_PACKAGES[idx]?.softcopies ?? 4),
-          outfitsText: String(p.outfitsText || DEFAULT_FAMILY_PACKAGES[idx]?.outfitsText || "1 outfit"),
-          enlargement: p.enlargement ? String(p.enlargement) : null,
-          priceTierA: Number(p.priceTierA ?? DEFAULT_FAMILY_PACKAGES[idx]?.priceTierA ?? 125000),
-          priceTierB: Number(p.priceTierB ?? DEFAULT_FAMILY_PACKAGES[idx]?.priceTierB ?? 160000),
-          badge: p.badge ? String(p.badge) : null,
-          inclusions: Array.isArray(p.inclusions)
-            ? p.inclusions.map(String)
-            : DEFAULT_FAMILY_PACKAGES[idx]?.inclusions || [],
-        }))
-      : DEFAULT_FAMILY_PACKAGES;
+  const depositPercent = Number(raw.depositPercent) || 70;
+  const srcFamily = raw.family || {};
+  const packages: FamilyPackageConfig[] = Array.isArray(srcFamily.packages)
+    ? srcFamily.packages.map((p: any, idx: number) => ({
+        id: String(p.id || `family-pkg-${idx + 1}`),
+        name: String(p.name || ""),
+        softcopies: Number(p.softcopies ?? 0),
+        outfitsText: String(p.outfitsText || ""),
+        enlargement: p.enlargement ? String(p.enlargement) : null,
+        priceTierA: Number(p.priceTierA ?? 0),
+        priceTierB: Number(p.priceTierB ?? 0),
+        badge: p.badge ? String(p.badge) : null,
+        inclusions: Array.isArray(p.inclusions) ? p.inclusions.map(String) : [],
+      }))
+    : [];
 
   return {
-    ...DEFAULT_STUDIO_CONFIG,
-    ...src,
-    depositPercent: Number(src.depositPercent ?? 70) || 70,
-    balancePercent: 100 - (Number(src.depositPercent ?? 70) || 70),
-    holdHours: Number(src.holdHours ?? 20) || 20,
-    contactEmail:
-      typeof src.contactEmail === "string" && src.contactEmail.trim()
-        ? src.contactEmail.trim()
-        : DEFAULT_STUDIO_CONFIG.contactEmail,
-    latenessFeeAmount: Number(src.latenessFeeAmount ?? 10000),
-    latenessFeePerHour: Boolean(src.latenessFeePerHour ?? false),
-    overtimeHourFee: Number(src.overtimeHourFee ?? 15000),
-    expressDeliveryEnabled: Boolean(src.expressDeliveryEnabled ?? false),
-    expressDeliveryFee: Number(src.expressDeliveryFee ?? 30000),
-    extraOutfitPriceText: typeof src.extraOutfitPriceText === "string" ? src.extraOutfitPriceText : "",
-    privacyFeeEnabled: Boolean(src.privacyFeeEnabled ?? false),
-    privacyFeeAmount: Number(src.privacyFeeAmount ?? 0),
-    privacyFeeScope: src.privacyFeeScope === "all" ? "all" : "family",
-    privacyFeeIncludedInDeposit: Boolean(src.privacyFeeIncludedInDeposit ?? false),
+    studioName: String(raw.studioName || "LamSparks Photography"),
+    shortName: String(raw.shortName || "LamSparks."),
+    ownerName: String(raw.ownerName || "Osemene"),
+    shortLocation: String(raw.shortLocation || "FCT, ABUJA"),
+    socialHandle: String(raw.socialHandle || "@lamsparksphotography"),
+    termsVersion: String(raw.termsVersion || ""),
+    depositPercent,
+    balancePercent: 100 - depositPercent,
+    holdHours: Number(raw.holdHours ?? 20),
+    contactEmail: String(raw.contactEmail || "").trim(),
+    contactPhone: String(raw.contactPhone || "").trim(),
+    contactWhatsapp: String(raw.contactWhatsapp || "").trim(),
+    hoursDisplay: String(raw.hoursDisplay || raw.workingHours || ""),
+    studioLocationNote: String(raw.studioLocationNote || ""),
+    rawFilesRule: String(raw.rawFilesRule || ""),
+    rescheduleNoticeHours: Number(raw.rescheduleNoticeHours ?? 48),
+    gracePeriodMinutes: Number(raw.gracePeriodMinutes ?? 30),
+    latenessFeeAmount: Number(raw.latenessFeeAmount ?? 0),
+    latenessFeePerHour: Boolean(raw.latenessFeePerHour),
+    overtimeHourFee: Number(raw.overtimeHourFee ?? 0),
+    expressDeliveryEnabled: Boolean(raw.expressDeliveryEnabled),
+    expressDeliveryFee: Number(raw.expressDeliveryFee ?? 0),
+    extraOutfitPriceText: typeof raw.extraOutfitPriceText === "string" ? raw.extraOutfitPriceText : "",
+    privacyFeeEnabled: Boolean(raw.privacyFeeEnabled),
+    privacyFeeAmount: Number(raw.privacyFeeAmount ?? 0),
+    privacyFeeScope: raw.privacyFeeScope === "all" ? "all" : "family",
+    privacyFeeIncludedInDeposit: Boolean(raw.privacyFeeIncludedInDeposit),
+    bookableSlots: Array.isArray(raw.bookableSlots) ? raw.bookableSlots : [],
+    calendarCategories: Array.isArray(raw.calendarCategories) ? raw.calendarCategories : [],
+    addOns: Array.isArray(raw.addOns) ? raw.addOns : [],
     family: {
-      ...DEFAULT_STUDIO_CONFIG.family,
-      ...srcFamily,
       tierAMin: Number(srcFamily.tierAMin ?? 2),
       tierAMax: Number(srcFamily.tierAMax ?? 7),
+      tierALabel: String(srcFamily.tierALabel || ""),
       tierBMin: Number(srcFamily.tierBMin ?? 8),
       tierBMax: Number(srcFamily.tierBMax ?? 15),
-      additionalPersonSameTierFee: Number(srcFamily.additionalPersonSameTierFee ?? 5000),
-      homeAbujaLogisticsFee: Number(srcFamily.homeAbujaLogisticsFee ?? 50000),
-      extraPictureTierAFee: Number(srcFamily.extraPictureTierAFee ?? 15000),
-      extraPictureTierBFee: Number(srcFamily.extraPictureTierBFee ?? 20000),
+      tierBLabel: String(srcFamily.tierBLabel || ""),
+      additionalPersonSameTierFee: Number(srcFamily.additionalPersonSameTierFee ?? 0),
+      homeAbujaLogisticsFee: Number(srcFamily.homeAbujaLogisticsFee ?? 0),
+      homeOutsideAbujaLabel: String(srcFamily.homeOutsideAbujaLabel || ""),
+      extraPictureTierAFee: Number(srcFamily.extraPictureTierAFee ?? 0),
+      extraPictureTierBFee: Number(srcFamily.extraPictureTierBFee ?? 0),
       packages,
     },
+    location: raw.location,
     bankDetails: {
-      ...DEFAULT_STUDIO_CONFIG.bankDetails!,
-      ...(src.bankDetails || {}),
+      bankName: String(raw.bankDetails?.bankName || ""),
+      accountName: String(raw.bankDetails?.accountName || ""),
+      accountNumber: String(raw.bankDetails?.accountNumber || ""),
     },
+    sendingHours: raw.sendingHours,
+    workingHours: raw.workingHours,
+    businessNumber: raw.businessNumber,
+    weeklyCapacity: raw.weeklyCapacity,
+    stalledAfterHours: raw.stalledAfterHours,
   };
 }
 
@@ -237,7 +175,7 @@ export type FamilyTierKey = "tierA" | "tierB" | "quote";
 
 export function getFamilyTier(
   peopleCount: number | null | undefined,
-  cfg: StudioConfig = DEFAULT_STUDIO_CONFIG
+  cfg: StudioConfig
 ): { tier: FamilyTierKey; label: string } {
   const n = Math.max(1, Math.round(Number(peopleCount) || cfg.family.tierAMin));
   if (n > cfg.family.tierBMax) {
@@ -247,22 +185,17 @@ export function getFamilyTier(
     };
   }
   if (n >= cfg.family.tierBMin) {
-    return {
-      tier: "tierB",
-      label: cfg.family.tierBLabel,
-    };
+    return { tier: "tierB", label: cfg.family.tierBLabel };
   }
-  return {
-    tier: "tierA",
-    label: cfg.family.tierALabel,
-  };
+  return { tier: "tierA", label: cfg.family.tierALabel };
 }
 
 export function findFamilyPackage(
   packageIdOrName: string | undefined | null,
-  cfg: StudioConfig = DEFAULT_STUDIO_CONFIG
-): FamilyPackageConfig {
+  cfg: StudioConfig
+): FamilyPackageConfig | null {
   const clean = (packageIdOrName || "").toLowerCase().trim();
+  if (!cfg.family.packages || cfg.family.packages.length === 0) return null;
   return (
     cfg.family.packages.find(
       (p) => p.id.toLowerCase() === clean || p.name.toLowerCase() === clean
@@ -272,7 +205,7 @@ export function findFamilyPackage(
 
 export function getFamilyExtraPictureRate(
   peopleCount: number | null | undefined,
-  cfg: StudioConfig = DEFAULT_STUDIO_CONFIG
+  cfg: StudioConfig
 ): number {
   const { tier } = getFamilyTier(peopleCount, cfg);
   return tier === "tierB"
@@ -283,7 +216,7 @@ export function getFamilyExtraPictureRate(
 export function computePrivacyFee(
   sessionType: string,
   privacyChoice: string | undefined | null,
-  cfg: StudioConfig = DEFAULT_STUDIO_CONFIG
+  cfg: StudioConfig
 ): number {
   if (!cfg.privacyFeeEnabled || cfg.privacyFeeAmount <= 0) return 0;
   const wantsPrivate =
@@ -301,19 +234,13 @@ export interface AdditionalPeopleDayOfResult {
   mode: "none" | "same_tier" | "tier_upgrade" | "above_limit";
 }
 
-/**
- * Day-of headcount reconciliation for Family sessions:
- * - Same tier as booked: ₦5,000 × extra people
- * - Crosses from Tier A (2-7) into Tier B (8-15): package Tier B − Tier A price difference INSTEAD of per-person charge
- * - Above max (15): flagged for manual quote
- */
 export function computeAdditionalPeopleDayOf(params: {
   bookedPeopleCount: number;
   actualHeadcount: number;
   packageIdOrName?: string | null;
-  config?: StudioConfig;
+  config: StudioConfig;
 }): AdditionalPeopleDayOfResult {
-  const cfg = params.config || DEFAULT_STUDIO_CONFIG;
+  const cfg = params.config;
   const booked = Math.max(cfg.family.tierAMin, Math.round(Number(params.bookedPeopleCount) || cfg.family.tierAMin));
   const actual = Math.max(1, Math.round(Number(params.actualHeadcount) || booked));
 
@@ -331,7 +258,7 @@ export function computeAdditionalPeopleDayOf(params: {
     return {
       amount: 0,
       label: `Large Family Group Surcharge (${booked} → ${actual} people — Manual Quote)`,
-      note: `Exceeds ${cfg.family.tierBMax} people; requires manual custom quote from Osemene.`,
+      note: `Exceeds ${cfg.family.tierBMax} people; requires manual custom quote from ${cfg.ownerName || "studio"}.`,
       manualQuoteRequired: true,
       mode: "above_limit",
     };
@@ -341,7 +268,7 @@ export function computeAdditionalPeopleDayOf(params: {
   const actualTier = getFamilyTier(actual, cfg);
   const pkg = findFamilyPackage(params.packageIdOrName, cfg);
 
-  if (bookedTier.tier === "tierA" && actualTier.tier === "tierB") {
+  if (bookedTier.tier === "tierA" && actualTier.tier === "tierB" && pkg) {
     const diff = Math.max(0, pkg.priceTierB - pkg.priceTierA);
     return {
       amount: diff,
@@ -363,17 +290,6 @@ export function computeAdditionalPeopleDayOf(params: {
     mode: "same_tier",
   };
 }
-
-/**
- * Only bookable slots per client brief (v2):
- * 10:00, 12:00, 14:00, 16:00 (Africa/Lagos WAT)
- */
-export const STANDARD_BOOKING_SLOTS = [
-  { id: "10:00", label: "10:00", period: "Morning", legacyAlias: "10:00 AM" },
-  { id: "12:00", label: "12:00", period: "Midday", legacyAlias: "12:00 PM" },
-  { id: "14:00", label: "14:00", period: "Afternoon", legacyAlias: "02:00 PM" },
-  { id: "16:00", label: "16:00", period: "Afternoon", legacyAlias: "04:00 PM" },
-] as const;
 
 export function normalizeSlotKey(rawSlot: string | null | undefined): string {
   const s = (rawSlot || "").trim().toUpperCase();

@@ -1,5 +1,4 @@
 import type { BookingEmailContext } from "./types";
-import { STUDIO_BUSINESS_INFO } from "./types";
 
 function formatIcsUtc(iso: string | Date): string {
   const d = new Date(iso);
@@ -41,8 +40,8 @@ export function buildBookingIcs(ctx: BookingEmailContext, opts: BuildIcsOptions)
   const uid = `${ctx.referenceCode.toLowerCase()}@lamsparksphotography.com`;
   const sequence = Math.max(0, (ctx.rescheduleCount || 0) + (opts.method === "CANCEL" ? 2 : 0));
 
-  const summary = `${ctx.sessionTitle} with ${STUDIO_BUSINESS_INFO.name}`;
-  const location = ctx.locationDetail || STUDIO_BUSINESS_INFO.location;
+  const summary = `${ctx.sessionTitle} with ${ctx.business.name}`;
+  const location = ctx.locationDetail || ctx.business.location;
   const descLines = [
     `Booking Reference: ${ctx.referenceCode}`,
     `Client: ${ctx.client.name} (${ctx.client.whatsapp})`,
@@ -50,7 +49,7 @@ export function buildBookingIcs(ctx: BookingEmailContext, opts: BuildIcsOptions)
     ctx.answers?.packageName ? `Package: ${ctx.answers.packageName}` : "",
     ctx.answers?.outfitCount ? `Outfits: ${ctx.answers.outfitCount}` : "",
     `Manage Booking: ${opts.bookingUrl}`,
-    `Studio WhatsApp: ${STUDIO_BUSINESS_INFO.phone}`,
+    `Studio WhatsApp: ${ctx.business.phone}`,
   ]
     .filter(Boolean)
     .join("\\n");
@@ -70,7 +69,7 @@ export function buildBookingIcs(ctx: BookingEmailContext, opts: BuildIcsOptions)
     `DTEND:${dtEnd}`,
     `SEQUENCE:${sequence}`,
     `STATUS:${status}`,
-    `ORGANIZER;CN="${STUDIO_BUSINESS_INFO.name}":mailto:${opts.senderEmail}`,
+    `ORGANIZER;CN="${ctx.business.name}":mailto:${opts.senderEmail}`,
     ...(ctx.client.email
       ? [`ATTENDEE;CN="${escapeIcsText(ctx.client.name)}";RSVP=TRUE:mailto:${ctx.client.email}`]
       : []),

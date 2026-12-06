@@ -24,36 +24,31 @@ interface ConciergeContent {
   hours: string;
 }
 
-const DEFAULT_CONTENT: ConciergeContent = {
-  phone: "+234 813 084 7299",
-  email: "Lamsparksphotography@gmail.com",
-  whatsapp: "+234 813 084 7299",
-  address: "Abuja, Nigeria · Rented studio space confirmed after booking & Abuja Home Sessions",
-  hours: "Mon – Sat: 9:00 AM – 6:00 PM (WAT)",
-};
-
 export default function ContactPage() {
-  const [content, setContent] = useState<ConciergeContent>(DEFAULT_CONTENT);
+  const [content, setContent] = useState<ConciergeContent>({
+    phone: "",
+    email: "",
+    whatsapp: "",
+    address: "",
+    hours: "",
+  });
   const [philosophyPhotos, setPhilosophyPhotos] = useState<any[]>([]);
 
-  // Hydrate live content from Neon DB if configured
+  // Hydrate strictly from Neon DB (/api/content & /api/config)
   useEffect(() => {
     Promise.all([
-      fetch("/api/content").then((res) => res.json()).catch(() => null),
-      fetch("/api/config").then((res) => res.json()).catch(() => null),
+      fetch(`/api/content?_t=${Date.now()}`, { cache: "no-store" }).then((res) => res.json()).catch(() => null),
+      fetch(`/api/config?_t=${Date.now()}`, { cache: "no-store" }).then((res) => res.json()).catch(() => null),
     ]).then(([contentData, configData]) => {
       const c = contentData?.success && contentData?.content ? contentData.content : {};
       const cfg = configData?.success && configData?.config ? configData.config : {};
-      setContent((prev) => ({
-        phone: c.concierge_phone_primary || cfg.contactPhone || prev.phone,
-        email:
-          (cfg.contactEmail && cfg.contactEmail !== "concierge@lamsparks.com" ? cfg.contactEmail : null) ||
-          (c.concierge_email && c.concierge_email !== "concierge@lamsparks.com" ? c.concierge_email : null) ||
-          prev.email,
-        whatsapp: c.concierge_whatsapp || cfg.contactWhatsapp || c.concierge_phone_primary || prev.whatsapp,
-        address: c.studio_address || cfg.studioLocationNote || prev.address,
-        hours: c.studio_hours || prev.hours,
-      }));
+      setContent({
+        phone: cfg.contactPhone || c.concierge_phone_primary || "",
+        email: cfg.contactEmail || c.concierge_email || "",
+        whatsapp: cfg.contactWhatsapp || c.concierge_whatsapp || cfg.contactPhone || "",
+        address: cfg.studioLocationNote || c.studio_address || "",
+        hours: cfg.hoursDisplay || c.studio_hours || "",
+      });
       if (Array.isArray(c.philosophy_photos) && c.philosophy_photos.length > 0) {
         setPhilosophyPhotos(c.philosophy_photos);
       }
@@ -61,170 +56,151 @@ export default function ContactPage() {
   }, []);
 
   const cleanWhatsappDigits = content.whatsapp.replace(/\D/g, "");
-  const whatsappUrl = `https://wa.me/${cleanWhatsappDigits || "2348130847299"}?text=${encodeURIComponent(
-    "Hello LamSparks Concierge, I would like to inquire regarding portrait reservations."
-  )}`;
+  const whatsappUrl = cleanWhatsappDigits
+    ? `https://wa.me/${cleanWhatsappDigits}?text=${encodeURIComponent(
+        "Hello LamSparks Concierge, I would like to inquire regarding portrait reservations."
+      )}`
+    : "#";
 
-  const directNoteUrl = `mailto:${content.email}?subject=${encodeURIComponent(
-    "Atelier Milestone Inquiry — LamSparks Concierge"
-  )}&body=${encodeURIComponent(
-    "Hello LamSparks Concierge,\n\nI would like to inquire about reserving a milestone portrait session.\n\nPreferred Month/Date:\nSession Type:\nGuest Count:\n\nThank you!"
-  )}`;
+  const directNoteUrl = content.email
+    ? `mailto:${content.email}?subject=${encodeURIComponent(
+        "Atelier Milestone Inquiry — LamSparks Concierge"
+      )}&body=${encodeURIComponent(
+        "Hello LamSparks Concierge,\n\nI would like to inquire about reserving a milestone portrait session.\n\nPreferred Month/Date:\nSession Type:\nGuest Count:\n\nThank you!"
+      )}`
+    : "#";
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-deep flex flex-col selection:bg-gold/25 selection:text-deep overflow-x-clip">
-      {/* Editorial Navigation */}
       <Nav />
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-12 pt-24 sm:pt-28 pb-8 sm:pb-12 lg:pb-16 flex items-center">
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
-          
-          {/* LEFT COLUMN: Editorial Contact Hero & Direct Action Pills */}
-          <div className="lg:col-span-7 space-y-6 sm:space-y-8">
-            
-            {/* Header Block */}
-            <div className="space-y-3 sm:space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-body text-[11px] sm:text-xs uppercase tracking-[0.28em] text-gold font-bold">
-                  ATELIER CONCIERGE · ABUJA STUDIO
-                </span>
-                <div className="inline-flex items-center gap-1.5 text-[11px] text-muted font-body">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Desk Open · WAT</span>
+      <main className="flex-1 pt-24 sm:pt-32 pb-16 sm:pb-24 max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-16">
+        <div className="max-w-3xl space-y-3 reveal-down">
+          <span className="font-body text-xs uppercase tracking-[0.24em] text-gold font-semibold block">
+            Abuja Concierge &amp; Direct Desk
+          </span>
+          <h1 className="font-display text-4xl sm:text-6xl text-deep font-normal leading-tight">
+            Reach Osemene Directly
+          </h1>
+          <p className="font-body text-sm sm:text-base text-brown/85 max-w-xl leading-relaxed">
+            Whether you are planning a multi-generation family portrait, need a quote for 16+ people, or prefer to message before booking, connect directly below.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
+          <div className="p-6 sm:p-8 rounded-3xl bg-warm-white border border-line shadow-editorial space-y-5">
+            <div className="space-y-1">
+              <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-gold font-bold block">
+                Direct Channels
+              </span>
+              <h2 className="font-display text-2xl text-deep">Studio Desk &amp; Hours</h2>
+            </div>
+
+            <div className="space-y-4 text-sm font-body text-brown">
+              <div className="flex items-start gap-3">
+                <Mail className="w-4 h-4 text-gold shrink-0 mt-1" />
+                <div>
+                  <span className="text-[11px] uppercase tracking-wider text-muted block">Email</span>
+                  <a href={content.email ? `mailto:${content.email}` : undefined} className="font-semibold text-deep hover:text-gold break-all">
+                    {content.email || "Loading..."}
+                  </a>
                 </div>
               </div>
 
-              {/* Colossal Display Title */}
-              <h1 className="font-headline text-6xl sm:text-7xl md:text-8xl lg:text-[clamp(76px,9.5vw,132px)] font-black uppercase tracking-tight text-deep leading-[0.88] select-none break-words">
-                CONTACT US
-              </h1>
+              <div className="flex items-start gap-3">
+                <Phone className="w-4 h-4 text-gold shrink-0 mt-1" />
+                <div>
+                  <span className="text-[11px] uppercase tracking-wider text-muted block">Phone &amp; WhatsApp</span>
+                  <a href={content.phone ? `tel:${content.phone.replace(/\s+/g, "")}` : undefined} className="font-semibold text-deep hover:text-gold">
+                    {content.phone || "Loading..."}
+                  </a>
+                </div>
+              </div>
 
-              {/* Editorial Subtitle */}
-              <p className="font-display italic text-lg sm:text-2xl text-deep/75 font-light leading-relaxed max-w-2xl pt-1">
-                Every timeless portrait begins with an unhurried conversation. Tell us your milestone, and our concierge will curate your bespoke session.
+              <div className="flex items-start gap-3">
+                <MapPin className="w-4 h-4 text-gold shrink-0 mt-1" />
+                <div>
+                  <span className="text-[11px] uppercase tracking-wider text-muted block">Locations</span>
+                  <span className="text-deep">{content.address || "Abuja, FCT, Nigeria"}</span>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <Clock className="w-4 h-4 text-gold shrink-0 mt-1" />
+                <div>
+                  <span className="text-[11px] uppercase tracking-wider text-muted block">Hours</span>
+                  <span className="text-deep">{content.hours || "Mon – Sat · WAT"}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-6 sm:p-8 rounded-3xl bg-deep text-warm-white shadow-editorial flex flex-col justify-between space-y-6">
+            <div className="space-y-2">
+              <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-gold font-bold block">
+                Prefer Messaging First?
+              </span>
+              <h2 className="font-display text-2xl sm:text-3xl text-warm-white">
+                Message Instead of Booking
+              </h2>
+              <p className="text-xs sm:text-sm text-warm-white/80 leading-relaxed">
+                Have questions on outfits, home logistics outside Abuja, large groups over 15, or dates before placing a deposit? Send a message directly.
               </p>
             </div>
 
-            {/* Subtle Divider */}
-            <div className="border-b border-deep/10 pt-1" />
-
-            {/* Primary Action Pills */}
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <a
-                href={directNoteUrl}
-                className="px-5 py-3 rounded-full bg-deep text-warm-white hover:bg-gold hover:text-deep font-body text-xs font-bold tracking-wider uppercase transition-all duration-200 inline-flex items-center gap-2 shadow-sm"
-              >
-                <span>Send Direct Note</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </a>
-
-              <Link
-                href="/book"
-                className="px-5 py-3 rounded-full border border-deep/20 hover:border-gold hover:text-gold bg-white/70 font-body text-xs font-bold tracking-wider uppercase transition-all duration-200 inline-flex items-center gap-1.5 shadow-2xs"
-              >
-                <span>View Live Calendar</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-
+            <div className="flex flex-col sm:flex-row gap-3">
               <a
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-5 py-3 rounded-full bg-[#25D366]/15 hover:bg-[#25D366]/25 text-[#128C7E] border border-[#25D366]/30 font-body text-xs font-bold tracking-wider uppercase transition-all duration-200 inline-flex items-center gap-2"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-gold text-deep font-body text-xs uppercase tracking-wider font-bold hover:bg-warm-white transition-colors"
               >
-                <MessageCircle className="w-4 h-4 text-[#128C7E]" />
-                <span>Instant WhatsApp</span>
+                <MessageCircle className="w-4 h-4" />
+                <span>WhatsApp Osemene</span>
+              </a>
+              <a
+                href={directNoteUrl}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full border border-warm-white/30 text-warm-white hover:bg-warm-white/10 font-body text-xs uppercase tracking-wider font-semibold transition-colors"
+              >
+                <Mail className="w-4 h-4" />
+                <span>Email Studio</span>
               </a>
             </div>
-
-            {/* Secondary Contact & Social Pills Below */}
-            <div className="pt-4 space-y-3">
-              <span className="font-body text-[10px] uppercase tracking-[0.22em] text-muted/80 font-bold block">
-                Direct Channels & Atelier Details
-              </span>
-
-              <div className="flex flex-wrap gap-2.5">
-                <a
-                  href={`tel:${content.phone.replace(/\s+/g, "")}`}
-                  className="px-3.5 py-2 rounded-xl bg-white/80 border border-deep/10 hover:border-gold text-deep font-body text-xs font-medium inline-flex items-center gap-2 transition-all hover:bg-white"
-                >
-                  <Phone className="w-3.5 h-3.5 text-gold shrink-0" />
-                  <span>{content.phone}</span>
-                </a>
-
-                <a
-                  href={`mailto:${content.email}`}
-                  className="px-3.5 py-2 rounded-xl bg-white/80 border border-deep/10 hover:border-gold text-deep font-body text-xs font-medium inline-flex items-center gap-2 transition-all hover:bg-white"
-                >
-                  <Mail className="w-3.5 h-3.5 text-gold shrink-0" />
-                  <span>{content.email}</span>
-                </a>
-
-                <div className="px-3.5 py-2 rounded-xl bg-white/80 border border-deep/10 text-deep font-body text-xs font-medium inline-flex items-center gap-2">
-                  <MapPin className="w-3.5 h-3.5 text-gold shrink-0" />
-                  <span>{content.address}</span>
-                </div>
-
-                <div className="px-3.5 py-2 rounded-xl bg-white/80 border border-deep/10 text-deep font-body text-xs font-medium inline-flex items-center gap-2">
-                  <Clock className="w-3.5 h-3.5 text-gold shrink-0" />
-                  <span>{content.hours}</span>
-                </div>
-
-                <a
-                  href="https://instagram.com/lamsparks_photography"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3.5 py-2 rounded-xl bg-white/80 border border-deep/10 hover:border-gold text-deep font-body text-xs font-medium inline-flex items-center gap-2 transition-all hover:bg-white"
-                >
-                  <Instagram className="w-3.5 h-3.5 text-gold shrink-0" />
-                  <span>@lamsparks_photography</span>
-                </a>
-
-                <a
-                  href="https://twitter.com/lamsparks"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3.5 py-2 rounded-xl bg-white/80 border border-deep/10 hover:border-gold text-deep font-body text-xs font-medium inline-flex items-center gap-2 transition-all hover:bg-white"
-                >
-                  <Twitter className="w-3.5 h-3.5 text-gold shrink-0" />
-                  <span>@lamsparks</span>
-                </a>
-              </div>
-            </div>
-
           </div>
-
-          {/* RIGHT COLUMN: Sticky Portrait Card */}
-          <div className="lg:col-span-5 lg:sticky lg:top-24">
-            <div className="relative rounded-3xl overflow-hidden aspect-[4/5] sm:aspect-[3/4] lg:aspect-[4/5] bg-deep/5 border border-deep/10 shadow-[0_16px_50px_rgba(26,20,16,0.12)] group">
-              <img
-                src="/images/client/weddings_3.jpg"
-                alt="LamSparks Photography Abuja Studio"
-                className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700 ease-out"
-              />
-              {/* Bottom Vignette Gradient */}
-              <div className="absolute inset-0 bg-gradient-to-t from-deep/90 via-deep/20 to-transparent pointer-events-none" />
-              
-              {/* Overlay Atelier Quote Badge */}
-              <div className="absolute bottom-5 left-5 right-5 text-warm-white space-y-1">
-                <span className="font-body text-[10px] uppercase tracking-[0.24em] text-gold font-bold block mb-1">
-                  UNHURRIED ATELIER CRAFT
-                </span>
-                <p className="font-display italic text-lg sm:text-xl font-light leading-snug">
-                  “Dignity, melanin tonal nuance, and memories that outlive us.”
-                </p>
-                <div className="pt-2 text-[10px] uppercase tracking-[0.16em] text-warm-white/70 font-body">
-                  ABUJA, NIGERIA · BY APPOINTMENT
-                </div>
-              </div>
-            </div>
-          </div>
-
         </div>
-      </main>
 
-      {/* Editorial Philosophy Horizontal Gallery */}
-      <PhilosophyGallery initialPhotos={philosophyPhotos} />
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-line/60">
+          <div className="flex items-center gap-3">
+            <a
+              href="https://instagram.com/lamsparksphotography"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs text-brown hover:text-gold"
+            >
+              <Instagram className="w-4 h-4" />
+              <span>@lamsparksphotography</span>
+            </a>
+            <a
+              href="https://x.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs text-brown hover:text-gold"
+            >
+              <Twitter className="w-4 h-4" />
+              <span>X</span>
+            </a>
+          </div>
+          <Link
+            href="/book"
+            className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-deep hover:text-gold"
+          >
+            <span>Ready to reserve a slot? Book online</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </Link>
+        </div>
+
+        {philosophyPhotos.length > 0 && <PhilosophyGallery initialPhotos={philosophyPhotos} />}
+      </main>
     </div>
   );
 }

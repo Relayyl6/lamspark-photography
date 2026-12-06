@@ -5,8 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowUpRight, ArrowRight, Check, Clock, Calendar, ShieldCheck, Heart, Sparkles } from "lucide-react";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
-import { SESSION_TYPES, ADD_ONS } from "@/lib/catalog/seed";
-import { getLiveSessionTypes, getLivePackages } from "@/lib/catalog/live";
+import { getLiveSessionTypes, getLivePackages, getLiveAddOns } from "@/lib/catalog/live";
 import { getServerStudioConfig } from "@/lib/studio-config-server";
 import { findFamilyPackage } from "@/lib/studio-config";
 import { buildPageMetadata } from "@/lib/metadata";
@@ -37,9 +36,7 @@ const KNOWN_SESSION_OG_SLUGS = new Set([
 
 export async function generateMetadata({ params }: SessionPageProps): Promise<Metadata> {
   const liveSessions = await getLiveSessionTypes();
-  const session =
-    liveSessions[params.type as SessionTypeSlug] ||
-    SESSION_TYPES[params.type as SessionTypeSlug];
+  const session = liveSessions[params.type as SessionTypeSlug];
 
   if (!session) {
     return buildPageMetadata({
@@ -78,19 +75,18 @@ export async function generateMetadata({ params }: SessionPageProps): Promise<Me
 
 export default async function SessionDetailPage({ params }: SessionPageProps) {
   const liveSessions = await getLiveSessionTypes();
-  const session = liveSessions[params.type as SessionTypeSlug] || SESSION_TYPES[params.type as SessionTypeSlug];
+  const session = liveSessions[params.type as SessionTypeSlug];
   if (!session) {
     notFound();
   }
 
-  const [packages, studioConfig] = await Promise.all([
+  const [packages, allAddOns, studioConfig] = await Promise.all([
     getLivePackages(session.slug),
+    getLiveAddOns(session.slug),
     getServerStudioConfig(),
   ]);
-  const addOns = ADD_ONS.filter(
-    (a) =>
-      (a.sessionType === session.slug || a.sessionType === "all") &&
-      (studioConfig.expressDeliveryEnabled || !a.id.includes("express"))
+  const addOns = allAddOns.filter(
+    (a) => studioConfig.expressDeliveryEnabled || !a.id.includes("express")
   );
 
   // Derive live starting rate dynamically from live studio packages or session override

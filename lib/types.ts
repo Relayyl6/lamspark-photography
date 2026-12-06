@@ -9,7 +9,26 @@ export type SessionTypeSlug =
   | "couple"
   | "individual-portrait"
   | "official-portrait"
-  | "not-sure";
+  | "not-sure"
+  | (string & {});
+
+export interface SessionTypeMeta {
+  slug: SessionTypeSlug;
+  title: string;
+  tagline: string;
+  description: string;
+  fromPrice: number | null;
+  promoPrice?: number | null;
+  heroImage: string;
+  heroImageMobile?: string;
+  defaultDepositPercent: number;
+  depositPercent?: number;
+  standardDeliveryDays: string;
+  expressDeliveryDays?: string;
+  category: "studio" | "events" | "portraits";
+  sortOrder?: number;
+  active?: boolean;
+}
 
 export interface PackageItem {
   id: string;

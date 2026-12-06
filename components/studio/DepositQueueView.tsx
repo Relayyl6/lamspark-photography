@@ -63,6 +63,7 @@ export function DepositQueueView() {
   const [isProcessingId, setIsProcessingId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+  const [bankDetails, setBankDetails] = useState<{ bankName: string; accountNumber: string; accountName: string } | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -81,10 +82,17 @@ export function DepositQueueView() {
   async function loadDeposits() {
     setIsLoading(true);
     try {
-      const res = await fetch("/api/admin/deposits");
-      const data = await res.json();
+      const [depRes, cfgRes] = await Promise.all([
+        fetch(`/api/admin/deposits?_t=${Date.now()}`, { cache: "no-store" }),
+        fetch(`/api/config?_t=${Date.now()}`, { cache: "no-store" }),
+      ]);
+      const data = await depRes.json();
       if (data.deposits) {
         setDeposits(data.deposits);
+      }
+      const cfgData = await cfgRes.json().catch(() => ({}));
+      if (cfgData?.config?.bankDetails) {
+        setBankDetails(cfgData.config.bankDetails);
       }
     } catch (err) {
       console.error("Failed to load deposits:", err);
@@ -177,7 +185,9 @@ export function DepositQueueView() {
 
   // Reject deposit
   async function handleRejectDeposit(deposit: DepositItem) {
-    const reason = prompt("Enter reason for rejecting transfer (e.g. payment not reflecting in Fidelity Bank statement):");
+    const reason = prompt(
+      `Enter reason for rejecting transfer (e.g. payment not reflecting in ${bankDetails?.bankName || "bank"} statement):`
+    );
     if (!reason) return;
 
     setIsProcessingId(deposit.id);
@@ -229,7 +239,7 @@ export function DepositQueueView() {
               Official Receiving Bank Account:
             </span>
             <div className="text-sm font-semibold text-deep">
-              Fidelity Bank · Account: <strong className="font-mono tracking-wider">5601662438</strong> · Name: <strong>Lamsparks Photography</strong>
+              {bankDetails?.bankName || "—"} · Account: <strong className="font-mono tracking-wider">{bankDetails?.accountNumber || "—"}</strong> · Name: <strong>{bankDetails?.accountName || "—"}</strong>
             </div>
           </div>
           <span className="self-start sm:self-auto text-[10px] uppercase tracking-wider bg-gold text-deep font-bold px-3 py-1 rounded-full shadow-xs">
@@ -366,7 +376,7 @@ export function DepositQueueView() {
 
                   <div className="flex items-center justify-between text-[10px] text-muted pt-1 border-t border-line/40">
                     <span>Detected: {aiData?.extractedAmount ? `₦${Number(aiData.extractedAmount).toLocaleString()}` : (expected ? `₦${expected.toLocaleString()}` : "Pending")}</span>
-                    <span>Beneficiary: {aiData?.recipientBank || "Fidelity Bank (5601662438)"}</span>
+                    <span>Beneficiary: {aiData?.recipientBank || (bankDetails ? `${bankDetails.bankName} (${bankDetails.accountNumber})` : "—")}</span>
                     <span>Bank Ref: {aiData?.reference || "Pending"}</span>
                   </div>
                 </div>

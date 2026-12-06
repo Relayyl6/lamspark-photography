@@ -162,6 +162,7 @@ export default function StudioOverviewPage() {
   const [loading, setLoading] = useState(true);
   const [selectedItem, setSelectedItem] = useState<UnifiedPipelineItem | null>(null);
   const [isMutating, setIsMutating] = useState(false);
+  const [studioLocationNote, setStudioLocationNote] = useState<string>("");
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -173,16 +174,21 @@ export default function StudioOverviewPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [kanbanRes, bookingsRes] = await Promise.all([
-        fetch("/api/admin/kanban", { cache: "no-store" }),
-        fetch("/api/admin/bookings", { cache: "no-store" }),
+      const [kanbanRes, bookingsRes, cfgRes] = await Promise.all([
+        fetch(`/api/admin/kanban?_t=${Date.now()}`, { cache: "no-store" }),
+        fetch(`/api/admin/bookings?_t=${Date.now()}`, { cache: "no-store" }),
+        fetch(`/api/config?_t=${Date.now()}`, { cache: "no-store" }),
       ]);
-      const [kanbanData, bookingsData] = await Promise.all([
+      const [kanbanData, bookingsData, cfgData] = await Promise.all([
         kanbanRes.json(),
         bookingsRes.json(),
+        cfgRes.json(),
       ]);
       if (Array.isArray(kanbanData.enquiries)) setEnquiries(kanbanData.enquiries);
       if (Array.isArray(bookingsData.bookings)) setBookings(bookingsData.bookings);
+      if (cfgData?.config?.studioLocationNote) {
+        setStudioLocationNote(cfgData.config.studioLocationNote);
+      }
     } catch (err) {
       console.error("[overview fetch]", err);
     } finally {
@@ -238,7 +244,7 @@ export default function StudioOverviewPage() {
           shootStart: b?.shoot_start || null,
           selectedDate: parsedSlot?.date || null,
           timeSlot: parsedSlot?.timeSlot || null,
-          locationDetail: b?.location_detail || "LamSparks Private Abuja Studio",
+          locationDetail: b?.location_detail || answers.locationDetail || studioLocationNote || "Abuja",
           agreedPrice,
           depositPercent,
           depositAmount,
@@ -266,7 +272,7 @@ export default function StudioOverviewPage() {
         (a, b) =>
           new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
       );
-  }, [enquiries, bookings]);
+  }, [enquiries, bookings, studioLocationNote]);
 
   const depositsQueue = useMemo(
     () => pipelineItems.filter((i) => i.stage === "deposit_reported"),

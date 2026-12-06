@@ -3,9 +3,34 @@ import { uploadObject, PUBLIC_BUCKET, PRIVATE_BUCKET, getPrivateObjectUrl } from
 import { db } from "@/db";
 import { assets, payments } from "@/db/schema";
 import { analyzeReceiptWithGemini, verifyDepositAccounting } from "@/lib/ai/service";
+import { v2 as cloudinary } from "cloudinary";
 import crypto from "crypto";
-import fs from "fs";
-import path from "path";
+
+function isCloudinaryReady(): boolean {
+  return Boolean(
+    process.env.CLOUDINARY_CLOUD_NAME &&
+      process.env.CLOUDINARY_API_KEY &&
+      process.env.CLOUDINARY_API_SECRET
+  );
+}
+
+async function uploadToCloudinaryBuffer(
+  buffer: Buffer,
+  contentType: string,
+  folder: string
+): Promise<string> {
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+  });
+  const dataUri = `data:${contentType};base64,${buffer.toString("base64")}`;
+  const res = await cloudinary.uploader.upload(dataUri, {
+    folder,
+    resource_type: "auto",
+  });
+  return res.secure_url;
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -37,14 +62,14 @@ export async function POST(req: NextRequest) {
         });
         signedUrl = await getPrivateObjectUrl(storageKey, 3600);
       } catch (s3Err) {
-        console.warn("Private S3 upload fallback to local storage:", s3Err);
-        const uploadsDir = path.join(process.cwd(), "public", "uploads");
-        if (!fs.existsSync(uploadsDir)) {
-          fs.mkdirSync(uploadsDir, { recursive: true });
+        console.warn("Private S3 upload failed, falling back to Cloudinary / data URI:", s3Err);
+        if (isCloudinaryReady()) {
+          signedUrl = await uploadToCloudinaryBuffer(buffer, file.type || "image/png", "lamsparks/receipts");
+          storageKey = signedUrl;
+        } else {
+          signedUrl = `data:${file.type || "image/png"};base64,${buffer.toString("base64")}`;
+          storageKey = signedUrl;
         }
-        fs.writeFileSync(path.join(uploadsDir, safeFilename), buffer);
-        storageKey = `/uploads/${safeFilename}`;
-        signedUrl = storageKey;
       }
 
       // Save asset record
@@ -148,14 +173,14 @@ export async function POST(req: NextRequest) {
         contentType: finalContentType,
       });
     } catch (s3Err) {
-      console.warn("Public S3 upload fallback to local storage:", s3Err);
-      const uploadsDir = path.join(process.cwd(), "public", "uploads");
-      if (!fs.existsSync(uploadsDir)) {
-        fs.mkdirSync(uploadsDir, { recursive: true });
+      console.warn("Public S3 upload failed, falling back to Cloudinary / data URI:", s3Err);
+      if (isCloudinaryReady()) {
+        publicUrl = await uploadToCloudinaryBuffer(processedBuffer, finalContentType, "lamsparks/uploads");
+      } else {
+        // Serverless-safe inline WebP fallback when read-only FS blocks local disk writes
+        publicUrl = `data:${finalContentType};base64,${processedBuffer.toString("base64")}`;
       }
-      fs.writeFileSync(path.join(uploadsDir, finalSafeFilename), processedBuffer);
-      storageKey = `/uploads/${finalSafeFilename}`;
-      publicUrl = storageKey;
+      storageKey = publicUrl;
     }
 
     const [newAsset] = await db

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { SessionTypeMeta } from "@/lib/catalog/seed";
+import { SessionTypeMeta } from "@/lib/types";
 
 interface SessionCardProps {
   session: SessionTypeMeta;

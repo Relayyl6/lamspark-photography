@@ -34,20 +34,14 @@ import {
   FileCheck2,
 } from "lucide-react";
 import { Nav } from "@/components/Nav";
-import { SESSION_TYPES, PACKAGES } from "@/lib/catalog/seed";
 import { calculateEstimate } from "@/lib/estimate/engine";
 import { BookingAnswers, EstimateResult, SessionTypeSlug } from "@/lib/types";
 import {
-  DEFAULT_STUDIO_CONFIG,
-  STANDARD_BOOKING_SLOTS,
   StudioConfig,
   findFamilyPackage,
   getFamilyTier,
   normalizeSlotKey,
 } from "@/lib/studio-config";
-
-// Standard LamSparks atelier shoot time slots (10:00, 12:00, 14:00, 16:00 WAT)
-const TIME_SLOTS = STANDARD_BOOKING_SLOTS;
 
 // Live Kanban Pipeline milestones & stage configurations for client booking tracker
 const CLIENT_PIPELINE_STEPS = [
@@ -108,7 +102,7 @@ const KANBAN_STAGE_CONFIG: Record<
     badgeLabel: "Confirmed Shoot",
     badgeColor: "bg-emerald-100 text-emerald-800 border-emerald-300",
     title: "Ready for Session Day",
-    description: "Everything is prepared! We look forward to welcoming you to LamSparks Private Atelier Studio, Abuja.",
+    description: "Everything is prepared! Your session location and call time are confirmed on the Abuja schedule.",
   },
   shot: {
     stepIndex: 2,
@@ -243,10 +237,13 @@ function BookingWizard() {
   const [termsAgreed, setTermsAgreed] = useState(false);
   const [portfolioConsent, setPortfolioConsent] = useState(false);
 
-  // Dynamic packages, session overrides & studio policy config from DB
-  const [livePackages, setLivePackages] = useState(PACKAGES);
-  const [liveSessions, setLiveSessions] = useState<Record<string, any>>(SESSION_TYPES);
-  const [studioConfig, setStudioConfig] = useState<StudioConfig>(DEFAULT_STUDIO_CONFIG);
+  // Dynamic packages, session overrides & studio policy config from Neon DB (no hardcoded defaults)
+  const [livePackages, setLivePackages] = useState<any[]>([]);
+  const [liveSessions, setLiveSessions] = useState<Record<string, any>>({});
+  const [studioConfig, setStudioConfig] = useState<StudioConfig | null>(null);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [missingBookingRef, setMissingBookingRef] = useState<string | null>(null);
 
   // Brief v2 selections (Family group size, Studio vs Home, Privacy, Outfits text, Mood board)
   const [peopleCount, setPeopleCount] = useState<number>(2);
@@ -330,36 +327,74 @@ function BookingWizard() {
     setTimeout(() => setCopyFeedback(null), 2500);
   };
 
-  // 1. Fetch live sessions & packages configured in Studio
+  // 1. Fetch live sessions, packages & config from Neon DB (strictly no-store)
   useEffect(() => {
-    fetch("/api/sessions")
+    let active = true;
+    fetch(`/api/sessions?_t=${Date.now()}`, { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
-        if (Array.isArray(data.packages) && data.packages.length > 0) {
+        if (!active) return;
+        if (Array.isArray(data.packages)) {
           setLivePackages(data.packages);
         }
-        if (Array.isArray(data.sessions) && data.sessions.length > 0) {
+        if (Array.isArray(data.sessions)) {
           const map: Record<string, any> = {};
           for (const s of data.sessions) {
             map[s.slug] = s;
           }
           setLiveSessions(map);
+          if (!rawSession && data.sessions.length > 0 && !data.sessions.some((s: any) => s.slug === sessionType)) {
+            setSessionType(data.sessions[0].slug);
+          }
         }
         if (data.config) {
           setStudioConfig(data.config);
+        } else {
+          setCatalogError(data.error || "Studio configuration unavailable.");
         }
+        setCatalogLoaded(true);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!active) return;
+        setCatalogError(err?.message || "Failed to load studio catalog.");
+        setCatalogLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // 2. If ref parameter is present, load the existing revisitable booking
+  // 2. If ref parameter is present, load the existing revisitable booking (and purge stale local records on 404)
   useEffect(() => {
-    if (!refParam) return;
+    if (!refParam) {
+      setMissingBookingRef(null);
+      return;
+    }
 
     setIsLoadingBooking(true);
-    fetch(`/api/booking?ref=${encodeURIComponent(refParam)}`)
-      .then((res) => res.json())
-      .then((data) => {
+    setMissingBookingRef(null);
+    fetch(`/api/booking?ref=${encodeURIComponent(refParam)}&_t=${Date.now()}`, { cache: "no-store" })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        return { status: res.status, data };
+      })
+      .then(({ status, data }) => {
+        if (status === 404 || !data.success || !data.booking) {
+          try {
+            const raw = localStorage.getItem("lamsparks_saved_bookings");
+            if (raw) {
+              const existing = JSON.parse(raw);
+              if (Array.isArray(existing)) {
+                const pruned = existing.filter(
+                  (b: any) => String(b?.referenceCode || "").toUpperCase() !== refParam.toUpperCase()
+                );
+                localStorage.setItem("lamsparks_saved_bookings", JSON.stringify(pruned));
+              }
+            }
+          } catch {}
+          setMissingBookingRef(refParam);
+          return;
+        }
         if (data.success && data.booking) {
           setActiveBooking(data.booking);
           setSessionType(data.booking.sessionType || "toddler");
@@ -475,8 +510,13 @@ function BookingWizard() {
     }
   }, [selectedPackage?.id]);
 
+  const TIME_SLOTS = useMemo(() => studioConfig?.bookableSlots || [], [studioConfig]);
+
   const familyTierInfo = useMemo(
-    () => getFamilyTier(peopleCount, studioConfig),
+    () =>
+      studioConfig
+        ? getFamilyTier(peopleCount, studioConfig)
+        : { tier: "tierA" as const, label: "Small Group", baseRate: 0 },
     [peopleCount, studioConfig]
   );
 
@@ -506,8 +546,11 @@ function BookingWizard() {
   };
 
   // Concise answers object feeding estimate engine & photographer shoot record
-  const bookingAnswers: BookingAnswers = useMemo(
-    () => ({
+  const bookingAnswers: BookingAnswers = useMemo(() => {
+    if (!studioConfig) {
+      return { purpose: `${liveSessions[sessionType]?.title || sessionType} Session`, notes };
+    }
+    return {
       purpose: `${liveSessions[sessionType]?.title || sessionType} Session`,
       packageId: selectedPackage?.id,
       packageName: selectedPackage?.name,
@@ -538,29 +581,47 @@ function BookingWizard() {
       termsAgreedAt: termsAgreed ? new Date().toISOString() : undefined,
       termsAgreedLabel: `Agreed to ${studioConfig.depositPercent}% booking deposit and Terms v${studioConfig.termsVersion}`,
       notes,
-    }),
-    [
-      notes,
-      liveSessions,
-      sessionType,
-      selectedPackage,
-      selectedDate,
-      timeSlot,
-      outfitCount,
-      outfitsText,
-      moodBoardUrl,
-      privacyChoice,
-      peopleCount,
-      familyTierInfo,
-      familyLocationType,
-      homeZone,
-      homeAddress,
-      studioConfig,
-      termsAgreed,
-    ]
-  );
+    };
+  }, [
+    notes,
+    liveSessions,
+    sessionType,
+    selectedPackage,
+    selectedDate,
+    timeSlot,
+    outfitCount,
+    outfitsText,
+    moodBoardUrl,
+    privacyChoice,
+    peopleCount,
+    familyTierInfo,
+    familyLocationType,
+    homeZone,
+    homeAddress,
+    studioConfig,
+    termsAgreed,
+  ]);
 
   const estimate: EstimateResult = useMemo(() => {
+    if (!studioConfig) {
+      return {
+        sessionType,
+        packageName: selectedPackage?.name || "",
+        lineItems: [],
+        baseTotal: 0,
+        addOnsTotal: 0,
+        total: 0,
+        depositPercent: 0,
+        depositAmount: 0,
+        balanceAmount: 0,
+        quoteRequired: false,
+        quoteReasons: [],
+        termsNote: "",
+        deliveryTimeline: "",
+        rulesVersion: "",
+        validUntil: "",
+      };
+    }
     return calculateEstimate(
       sessionType,
       bookingAnswers,
@@ -602,17 +663,20 @@ function BookingWizard() {
       }
     }
 
-    const title = `LamSparks Atelier Shoot: ${liveSessions[activeBooking?.sessionType || sessionType]?.title || "Photography"}`;
-    const location = "LamSparks Private Atelier Studio, Abuja, Nigeria";
+    const title = `LamSparks Session: ${liveSessions[activeBooking?.sessionType || sessionType]?.title || "Photography"}`;
+    const location =
+      activeBooking?.locationDetail ||
+      studioConfig?.studioLocationNote ||
+      "Abuja, Nigeria";
     const description =
-      `LamSparks Photography Session\n` +
+      `${studioConfig?.studioName || "LamSparks Photography"} Session\n` +
       `Reference: ${activeBooking?.referenceCode || "Confirmed"}\n` +
       `Client: ${activeBooking?.client?.name || clientName}\n` +
-      `Studio Contact: +234 813 084 7299\n\n` +
+      `Studio Contact: ${studioConfig?.contactPhone || ""}\n\n` +
       `Please arrive 15 minutes before your scheduled slot for wardrobe prep and styling direction.`;
 
     return { title, location, description, startDate: start, endDate: end };
-  }, [activeBooking, sessionType, liveSessions, selectedDate, timeSlot, clientName]);
+  }, [activeBooking, sessionType, liveSessions, selectedDate, timeSlot, clientName, studioConfig]);
 
   // Calendar Month Navigation
   const monthName = currentCalendarDate.toLocaleDateString("en-US", { month: "long", year: "numeric" });
@@ -678,7 +742,7 @@ function BookingWizard() {
     }
 
     return days;
-  }, [currentCalendarDate, bookedSlots, lockedSlots, blockedDays]);
+  }, [currentCalendarDate, bookedSlots, lockedSlots, blockedDays, TIME_SLOTS]);
 
   // Helper to check availability status of a specific slot on selectedDate
   const getSlotStatus = (dateStr: string, slotLabel: string) => {
@@ -903,7 +967,7 @@ function BookingWizard() {
             { label: "New Date", value: selectedDate },
             { label: "Time Slot", value: timeSlot },
             { label: "Booking Ref", value: activeBooking.referenceCode },
-            { label: "Studio", value: "LamSparks Private Abuja Studio" },
+            { label: "Location", value: studioConfig?.studioLocationNote || "Abuja Studio" },
           ]
         );
       } else {
@@ -1136,18 +1200,58 @@ function BookingWizard() {
       <Nav />
 
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 sm:pt-28 pb-8 sm:pb-12">
-        {/* Loading Spinner for Existing Booking Query */}
-        {isLoadingBooking && (
+        {/* Loading Spinner for Existing Booking or Studio Catalog */}
+        {(isLoadingBooking || !catalogLoaded) && (
           <div className="flex flex-col items-center justify-center py-20 space-y-4">
             <Loader2 className="w-8 h-8 animate-spin text-[#C9A96E]" />
-            <p className="font-serif text-lg text-[#6E6359]">Retrieving your session reservation...</p>
+            <p className="font-serif text-lg text-[#6E6359]">
+              {isLoadingBooking ? "Retrieving your session reservation..." : "Loading studio packages & availability..."}
+            </p>
+          </div>
+        )}
+
+        {/* Booking Deleted / Not Found Banner (purged from device list automatically) */}
+        {!isLoadingBooking && catalogLoaded && missingBookingRef && !isExistingBookingView && (
+          <div className="max-w-xl mx-auto my-8 p-6 sm:p-8 rounded-3xl bg-[#FDFBF8] border border-[#E5DECF] text-center space-y-4 shadow-xs">
+            <div className="w-11 h-11 rounded-full bg-rose-50 text-rose-700 flex items-center justify-center mx-auto border border-rose-200">
+              <AlertCircle className="w-5 h-5" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="font-serif text-2xl text-[#1A1410]">Booking Removed or Not Found</h2>
+              <p className="text-xs sm:text-sm text-[#6E6359] leading-relaxed">
+                Reservation <span className="font-mono font-bold text-[#1A1410]">{missingBookingRef}</span> is no longer on the studio schedule and has been cleared from your device list.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <Link
+                href="/book"
+                onClick={() => setMissingBookingRef(null)}
+                className="px-5 py-2.5 rounded-full bg-[#1A1410] text-[#FDFBF8] text-xs font-bold uppercase tracking-wider hover:bg-[#332720] transition-colors"
+              >
+                Start a New Booking
+              </Link>
+              <Link
+                href="/find-booking"
+                className="px-5 py-2.5 rounded-full border border-[#E5DECF] text-xs font-semibold text-[#1A1410] hover:border-[#C9A96E]"
+              >
+                Find Another Booking
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {/* Catalog Unavailable Error */}
+        {!isLoadingBooking && catalogLoaded && !studioConfig && !isExistingBookingView && (
+          <div className="max-w-xl mx-auto my-8 p-6 rounded-3xl bg-rose-50 border border-rose-200 text-center space-y-2">
+            <h2 className="font-serif text-xl text-rose-900">Unable to load Studio Configuration</h2>
+            <p className="text-xs text-rose-800">{catalogError || "Please try refreshing the page."}</p>
           </div>
         )}
 
         {/* ========================================================================= */}
         {/* STEP 5: DEPOSIT / TIME HELD & REVISITABLE BOOKING PAGE                    */}
         {/* ========================================================================= */}
-        {!isLoadingBooking && isExistingBookingView && (
+        {!isLoadingBooking && catalogLoaded && studioConfig && isExistingBookingView && (
           <div className="space-y-8 animate-fade-up">
             {/* Confirmation Banner */}
             {activeBooking.status === "cancelled" ? (
@@ -1235,9 +1339,9 @@ function BookingWizard() {
                   (activeBooking.answers as any)?.outfitCount ||
                   outfitCount ||
                   1;
-                const activeBankName = studioConfig.bankDetails?.bankName || "Fidelity Bank";
-                const activeBankNumber = studioConfig.bankDetails?.accountNumber || "5601662438";
-                const activeBankAccountName = studioConfig.bankDetails?.accountName || "LamSparks Photography";
+                const activeBankName = studioConfig.bankDetails?.bankName || "";
+                const activeBankNumber = studioConfig.bankDetails?.accountNumber || "";
+                const activeBankAccountName = studioConfig.bankDetails?.accountName || "";
 
                 return (
                   <div className="space-y-6">
@@ -1451,7 +1555,7 @@ function BookingWizard() {
                             <div className="p-4 rounded-2xl bg-[#F8F4EE] border border-[#E5DECF] space-y-2 text-xs">
                               <div className="flex items-center justify-between">
                                 <span className="text-[#6E6359]">Location:</span>
-                                <span className="font-semibold text-[#1A1410]">Abuja, Nigeria · Coordinated Upon Booking</span>
+                                <span className="font-semibold text-[#1A1410]">{studioConfig.studioLocationNote}</span>
                               </div>
                               <div className="flex items-center justify-between">
                                 <span className="text-[#6E6359]">Arrival Guideline:</span>
@@ -1459,7 +1563,7 @@ function BookingWizard() {
                               </div>
                               <div className="flex items-center justify-between">
                                 <span className="text-[#6E6359]">Concierge Line:</span>
-                                <a href="tel:08130847299" className="font-semibold text-[#C9A96E] hover:underline">0813 084 7299</a>
+                                <a href={`tel:${(studioConfig.contactPhone || "").replace(/\s+/g, "")}`} className="font-semibold text-[#C9A96E] hover:underline">{studioConfig.contactPhone}</a>
                               </div>
                             </div>
                           </div>
@@ -1610,7 +1714,7 @@ function BookingWizard() {
         {/* ========================================================================= */}
         {/* NEW 5-STEP BESPOKE BOOKING WIZARD                                         */}
         {/* ========================================================================= */}
-        {!isLoadingBooking && !isExistingBookingView && (
+        {!isLoadingBooking && catalogLoaded && studioConfig && !isExistingBookingView && !missingBookingRef && (
           <div className="space-y-8 animate-fade-up">
             {/* 5-Step Stepper Header */}
             <div className="space-y-3 pb-6 border-b border-[#E5DECF]">
@@ -1788,14 +1892,10 @@ function BookingWizard() {
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-[#FDFBF8] border border-[#E5DECF] text-xs text-[#6E6359] space-y-1 hidden lg:block">
-                      <span className="font-bold text-[#1A1410] uppercase tracking-wider text-[10px] block">
-                        Atelier Craft Promise
-                      </span>
-                      <p className="text-[11px] leading-relaxed">
-                        {liveSessions[sessionType]?.description || "Unhurried, intentional studio sessions tailored to your celebration."}
-                      </p>
-                    </div>
+                    <p className="px-1 text-[11px] text-[#6E6359] leading-relaxed hidden lg:block">
+                      <span className="font-semibold text-[#1A1410]">Atelier Craft Promise:</span>{" "}
+                      {liveSessions[sessionType]?.description || "Unhurried, intentional studio sessions tailored to your celebration."}
+                    </p>
                   </div>
 
                   {/* Right Column: Package Cards Grid & Terms Card */}
@@ -2066,7 +2166,7 @@ function BookingWizard() {
 
                               {/* Inclusions */}
                               <ul className="space-y-2 mb-4 text-xs text-[#6E6359] flex-1">
-                                {pkg.inclusions.map((inc, i) => (
+                                {(pkg.inclusions || []).map((inc: string, i: number) => (
                                   <li key={i} className="flex items-start gap-2">
                                     <Check className="w-3.5 h-3.5 text-[#C9A96E] shrink-0 mt-0.5" />
                                     <span>{inc}</span>
@@ -2191,7 +2291,7 @@ function BookingWizard() {
                           </label>
                         </div>
                         {moodBoardError && <p className="text-[11px] text-rose-700">{moodBoardError}</p>}
-                        {moodBoardUrl && /\.(jpg|jpeg|png|webp)|\/uploads\//i.test(moodBoardUrl) && (
+                        {moodBoardUrl && /^(data:image\/|https?:\/\/.+\.(jpg|jpeg|png|webp)|\/uploads\/)/i.test(moodBoardUrl) && (
                           <div className="flex items-center gap-3 pt-1">
                             <img src={moodBoardUrl} alt="Mood board preview" className="w-12 h-12 rounded-lg object-cover border border-[#E5DECF]" />
                             <button
@@ -2237,14 +2337,23 @@ function BookingWizard() {
                           <span>
                             <strong className="text-[#1A1410]">Extra Edited Copies:</strong>{" "}
                             {sessionType === "family"
-                              ? `₦${studioConfig.family.extraPictureTierAFee.toLocaleString()} per picture (2–7 people) or ₦${studioConfig.family.extraPictureTierBFee.toLocaleString()} per picture (8–15 people).`
-                              : "Additional edited pictures are available at your session tier rate."}
+                              ? `₦${studioConfig.family.extraPictureTierAFee.toLocaleString()} per picture (2–${studioConfig.family.tierAMax} people) or ₦${studioConfig.family.extraPictureTierBFee.toLocaleString()} per picture (${studioConfig.family.tierAMax + 1}–${studioConfig.family.tierBMax} people).`
+                              : (() => {
+                                  const picAddOn = (studioConfig.addOns || []).find(
+                                    (a) =>
+                                      /extra.*picture|retouched.*picture|edited.*picture/i.test(a.name) &&
+                                      (a.sessionType === sessionType || a.sessionType === "all")
+                                  );
+                                  return picAddOn
+                                    ? `₦${picAddOn.price.toLocaleString()} per additional edited picture.`
+                                    : "Additional edited pictures are billed at your session tier rate.";
+                                })()}
                           </span>
                         </li>
                         <li className="flex items-start gap-2">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#C9A96E] shrink-0 mt-1.5" />
                           <span>
-                            <strong className="text-[#1A1410]">Rescheduling &amp; Punctuality:</strong> Rescheduling requires at least {studioConfig.rescheduleNoticeHours} hours notice. A {studioConfig.gracePeriodMinutes}-minute grace period applies, after which a ₦{studioConfig.latenessFeeAmount.toLocaleString()} lateness fee applies.
+                            <strong className="text-[#1A1410]">Rescheduling &amp; Punctuality:</strong> Rescheduling requires at least {studioConfig.rescheduleNoticeHours} hours notice. A {studioConfig.gracePeriodMinutes}-minute grace period applies, after which a ₦{studioConfig.latenessFeeAmount.toLocaleString()} {studioConfig.latenessFeePerHour ? "per hour " : ""}lateness fee applies.
                           </span>
                         </li>
                       </ul>
@@ -2436,8 +2545,8 @@ function BookingWizard() {
                     </div>
 
                     <div className="space-y-4">
-                      {["Morning", "Midday", "Afternoon"].map((period) => {
-                        const slots = TIME_SLOTS.filter((s) => s.period === period);
+                      {Array.from(new Set(TIME_SLOTS.map((s) => s.period || "Session Times"))).map((period) => {
+                        const slots = TIME_SLOTS.filter((s) => (s.period || "Session Times") === period);
                         if (slots.length === 0) return null;
                         return (
                           <div key={period} className="space-y-2">
@@ -2623,17 +2732,17 @@ function BookingWizard() {
                         />
                       </div>
 
-                      {/* Image Privacy Preference Radio */}
-                      <div className="p-4 rounded-2xl border border-[#E5DECF] bg-[#F8F4EE] space-y-2.5">
+                      {/* Image Privacy Preference (Clean inline selection, no nested container boxes) */}
+                      <div className="pt-4 border-t border-[#E5DECF] space-y-2.5">
                         <span className="block text-xs font-bold uppercase tracking-wider text-[#1A1410]">
-                          Are you comfortable with your images being shared?
+                          Image Sharing Preference
                         </span>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <label
-                            className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all ${
+                            className={`flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-colors ${
                               privacyChoice === "yes"
-                                ? "bg-white border-[#C9A96E] ring-1 ring-[#C9A96E]"
-                                : "bg-white/60 border-[#E5DECF]"
+                                ? "bg-[#FDFBF8] border-[#1A1410]"
+                                : "bg-[#F8F4EE]/70 border-[#E5DECF] hover:border-[#C9A96E]"
                             }`}
                           >
                             <input
@@ -2644,18 +2753,19 @@ function BookingWizard() {
                                 setPrivacyChoice("yes");
                                 setPortfolioConsent(true);
                               }}
-                              className="mt-0.5 text-[#C9A96E]"
+                              className="mt-0.5 accent-[#1A1410]"
                             />
-                            <span className="text-xs text-[#1A1410]">
-                              <strong>Yes</strong> — portfolio &amp; social sharing is fine (₦0)
+                            <span className="text-xs text-[#1A1410] leading-snug">
+                              <strong className="block">Sharing allowed</strong>
+                              <span className="text-[11px] text-[#6E6359]">Portfolio &amp; social features (₦0)</span>
                             </span>
                           </label>
 
                           <label
-                            className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all ${
+                            className={`flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-colors ${
                               privacyChoice === "no"
-                                ? "bg-white border-[#C9A96E] ring-1 ring-[#C9A96E]"
-                                : "bg-white/60 border-[#E5DECF]"
+                                ? "bg-[#FDFBF8] border-[#1A1410]"
+                                : "bg-[#F8F4EE]/70 border-[#E5DECF] hover:border-[#C9A96E]"
                             }`}
                           >
                             <input
@@ -2666,32 +2776,35 @@ function BookingWizard() {
                                 setPrivacyChoice("no");
                                 setPortfolioConsent(false);
                               }}
-                              className="mt-0.5 text-[#C9A96E]"
+                              className="mt-0.5 accent-[#1A1410]"
                             />
-                            <span className="text-xs text-[#1A1410]">
-                              <strong>No</strong> — keep my pictures private
-                              {studioConfig.privacyFeeEnabled && studioConfig.privacyFeeAmount > 0 && (studioConfig.privacyFeeScope === "all" || sessionType === "family")
-                                ? ` (+₦${studioConfig.privacyFeeAmount.toLocaleString()})`
-                                : " (written notice · ₦0)"}
+                            <span className="text-xs text-[#1A1410] leading-snug">
+                              <strong className="block">Keep my images private</strong>
+                              <span className="text-[11px] text-[#6E6359]">
+                                {studioConfig.privacyFeeEnabled && studioConfig.privacyFeeAmount > 0 && (studioConfig.privacyFeeScope === "all" || sessionType === "family")
+                                  ? `Private gallery fee (+₦${studioConfig.privacyFeeAmount.toLocaleString()})`
+                                  : "Written notice · ₦0"}
+                              </span>
                             </span>
                           </label>
                         </div>
                       </div>
 
-                      {/* Terms & Conditions Checkbox (Links to /terms, 70% Deposit & Raw Files Clause) */}
-                      <label className="flex items-start gap-3 p-3.5 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] cursor-pointer hover:border-[#C9A96E]/60 transition-colors">
+                      {/* Terms & Conditions Agreement */}
+                      <label className="flex items-start gap-2.5 pt-2 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={termsAgreed}
                           onChange={(e) => setTermsAgreed(e.target.checked)}
-                          className="mt-1 w-4 h-4 rounded border-[#E5DECF] text-[#C9A96E] focus:ring-[#C9A96E]"
+                          className="mt-0.5 w-4 h-4 rounded border-[#E5DECF] accent-[#1A1410]"
                         />
-                        <span className="text-xs text-[#1A1410] leading-relaxed">
-                          I agree to the {estimate.depositPercent}% non-refundable deposit, {100 - estimate.depositPercent}% shoot-day balance (plus any extra day-of charges), no-raw-files policy, and full{" "}
+                        <span className="text-xs text-[#6E6359] leading-relaxed">
+                          I agree to the <span className="font-semibold text-[#1A1410]">{estimate.depositPercent}% non-refundable deposit</span>,{" "}
+                          <span className="font-semibold text-[#1A1410]">{100 - estimate.depositPercent}% shoot-day balance</span> (plus any day-of extras), no-raw-files policy, and{" "}
                           <Link
                             href="/terms"
                             target="_blank"
-                            className="text-[#C9A96E] font-bold underline hover:text-[#1A1410]"
+                            className="text-[#1A1410] font-semibold underline underline-offset-2 hover:text-[#C9A96E]"
                             onClick={(e) => e.stopPropagation()}
                           >
                             LamSparks Terms &amp; Conditions
@@ -2732,128 +2845,106 @@ function BookingWizard() {
                     </div>
                   </div>
 
-                  {/* Right Column: Sticky Order Summary */}
-                  <div className="lg:col-span-5 p-6 sm:p-8 rounded-3xl bg-[#FDFBF8] border border-[#E5DECF] shadow-sm space-y-6 sticky top-24">
-                    {/* Bespoke Service Image Banner in Summary Card */}
-                    <div className="relative h-36 sm:h-44 w-full rounded-2xl overflow-hidden border border-[#E5DECF] bg-[#F8F4EE]">
+                  {/* Right Column: Sticky Order Summary Preview */}
+                  <div className="lg:col-span-5 rounded-3xl bg-[#FDFBF8] border border-[#E5DECF] shadow-sm overflow-hidden sticky top-24">
+                    {/* Compact Editorial Header with Preview Image */}
+                    <div className="relative h-36 sm:h-40 w-full bg-[#1A1410]">
                       <img
                         src={liveSessions[sessionType]?.heroImage || "/images/client/weddings_3.webp"}
                         alt={liveSessions[sessionType]?.title}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover opacity-85"
                       />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent flex items-end p-3">
-                        <span className="text-[10px] font-mono uppercase tracking-wider text-white font-bold bg-[#1A1410]/80 px-2.5 py-1 rounded-full backdrop-blur-sm border border-white/20">
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent flex flex-col justify-end p-5 text-white">
+                        <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#C9A96E] font-bold">
+                          Reservation Preview
+                        </span>
+                        <h3 className="font-serif text-xl sm:text-2xl text-white leading-tight mt-0.5">
                           {liveSessions[sessionType]?.title}
-                        </span>
+                        </h3>
+                        <p className="text-xs text-white/80">
+                          {selectedPackage?.name} · {estimate.deliveryTimeline}
+                        </p>
                       </div>
                     </div>
 
-                    <div className="pb-3 border-b border-[#E5DECF]">
-                      <span className="text-[10px] text-[#C9A96E] uppercase tracking-wider font-bold block mb-1">
-                        Order Summary
-                      </span>
-                      <h3 className="font-serif text-2xl text-[#1A1410]">
-                        {liveSessions[sessionType]?.title}
-                      </h3>
-                      <p className="text-xs text-[#6E6359] mt-0.5">
-                        {selectedPackage?.name}
-                      </p>
-                    </div>
+                    <div className="p-5 sm:p-6 space-y-5">
+                      <dl className="divide-y divide-[#E5DECF]/70 text-xs">
+                        <div className="py-2 flex items-center justify-between gap-3">
+                          <dt className="text-[#6E6359]">Date &amp; Time</dt>
+                          <dd className="font-semibold text-[#1A1410] text-right">
+                            {selectedDate} · {timeSlot}
+                          </dd>
+                        </div>
+                        <div className="py-2 flex items-center justify-between gap-3">
+                          <dt className="text-[#6E6359]">Location</dt>
+                          <dd className="font-semibold text-[#1A1410] text-right max-w-[65%]">
+                            {sessionType === "family" && familyLocationType === "home"
+                              ? homeAddress.trim() || (homeZone === "outside" ? "Home (Outside Abuja — Quoted on request)" : "Home Session (Abuja)")
+                              : studioConfig.studioLocationNote}
+                          </dd>
+                        </div>
+                        {sessionType === "family" && (
+                          <div className="py-2 flex items-center justify-between gap-3">
+                            <dt className="text-[#6E6359]">People &amp; Tier</dt>
+                            <dd className="font-semibold text-[#1A1410] text-right">
+                              {peopleCount} people ({familyTierInfo.label})
+                            </dd>
+                          </div>
+                        )}
+                        <div className="py-2 flex items-center justify-between gap-3">
+                          <dt className="text-[#6E6359]">Outfits Planned</dt>
+                          <dd className="font-semibold text-[#1A1410] text-right max-w-[65%]">
+                            {outfitCount} {outfitCount === 1 ? "Outfit" : "Outfits"}
+                            {outfitsText.trim() ? ` · ${outfitsText.trim()}` : ""}
+                          </dd>
+                        </div>
+                        <div className="py-2 flex items-center justify-between gap-3">
+                          <dt className="text-[#6E6359]">Privacy</dt>
+                          <dd className="font-semibold text-[#1A1410]">
+                            {privacyChoice === "no" ? "Private (No sharing)" : "Sharing allowed"}
+                          </dd>
+                        </div>
+                      </dl>
 
-                    <div className="space-y-3 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#6E6359]">Date &amp; Time:</span>
-                        <span className="font-semibold text-[#1A1410]">
-                          {selectedDate} at {timeSlot}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#6E6359]">Session Length:</span>
-                        <span className="font-semibold text-[#1A1410]">
-                          {(selectedPackage as any)?.durationMinutes ? `${(selectedPackage as any).durationMinutes} mins` : "Standard Duration"}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-[#6E6359] shrink-0">Location:</span>
-                        <span className="font-semibold text-[#1A1410] text-right">
-                          {sessionType === "family" && familyLocationType === "home"
-                            ? homeAddress.trim() || (homeZone === "outside" ? "Home (Outside Abuja — Quoted on request)" : "Home Session (Abuja)")
-                            : studioConfig.studioLocationNote}
-                        </span>
-                      </div>
-
-                      {sessionType === "family" && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-[#6E6359]">People / Tier:</span>
-                          <span className="font-semibold text-[#1A1410]">
-                            {peopleCount} people ({familyTierInfo.label})
-                          </span>
+                      {/* Itemised Line Items */}
+                      {estimate.lineItems.length > 0 && (
+                        <div className="pt-3 border-t border-[#E5DECF] space-y-1.5 text-[11px]">
+                          {estimate.lineItems.map((li) => (
+                            <div key={li.id} className="flex items-center justify-between gap-3 text-[#6E6359]">
+                              <span className="truncate">{li.label}</span>
+                              <span className="font-mono font-semibold text-[#1A1410] tabular-nums shrink-0">
+                                {li.amount > 0 ? `₦${li.amount.toLocaleString()}` : estimate.quoteRequired ? "₦0" : li.detail || "₦0"}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-[#6E6359] shrink-0">Outfits:</span>
-                        <span className="font-semibold text-[#1A1410] text-right">
-                          {outfitCount} {outfitCount === 1 ? "Outfit" : "Outfits"}{outfitsText.trim() ? ` · ${outfitsText.trim()}` : ""}
-                        </span>
+                      {/* Payment Summary Block */}
+                      <div className="p-4 rounded-2xl bg-[#F8F4EE] border border-[#E5DECF] space-y-2 text-xs">
+                        <div className="flex items-center justify-between text-[#6E6359]">
+                          <span>Total Investment</span>
+                          <span className="font-bold text-[#1A1410] text-sm tabular-nums">
+                            ₦{estimate.total.toLocaleString()}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[#1A1410] font-semibold pt-2 border-t border-[#E5DECF]/80">
+                          <span>Deposit Now ({estimate.depositPercent}%)</span>
+                          <span className="font-mono text-sm text-[#1A1410] tabular-nums">
+                            ₦{estimate.depositAmount.toLocaleString()}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[#6E6359]">
+                          <span>Shoot-Day Balance ({100 - estimate.depositPercent}%)</span>
+                          <span className="font-mono font-semibold text-[#1A1410] tabular-nums">
+                            ₦{estimate.balanceAmount.toLocaleString()}
+                          </span>
+                        </div>
                       </div>
 
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#6E6359]">Image Privacy:</span>
-                        <span className="font-semibold text-[#1A1410]">
-                          {privacyChoice === "no" ? "Keep private (No sharing)" : "Sharing allowed"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Itemised Breakdown */}
-                    {estimate.lineItems.length > 0 && (
-                      <div className="pt-3 border-t border-[#E5DECF] space-y-1.5 text-[11px]">
-                        {estimate.lineItems.map((li) => (
-                          <div key={li.id} className="flex items-center justify-between gap-2 text-[#6E6359]">
-                            <span className="truncate">{li.label}</span>
-                            <span className="font-mono font-semibold text-[#1A1410] shrink-0">
-                              {li.amount > 0 ? `₦${li.amount.toLocaleString()}` : estimate.quoteRequired ? "₦0" : li.detail || "₦0"}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Raw Files Clause */}
-                    <div className="p-2.5 rounded-xl bg-[#F8F4EE] border border-[#E5DECF] text-[11px] text-[#6E6359]">
-                      <strong className="text-[#1A1410]">Raw files notice:</strong> We do not release our raw files under any package.
-                    </div>
-
-                    {/* Financial Breakdown with Mathematically Correct Percentages */}
-                    <div className="pt-4 border-t border-[#E5DECF] space-y-2.5 text-xs">
-                      <div className="flex items-center justify-between text-[#6E6359]">
-                        <span>Total Investment:</span>
-                        <span className="font-semibold text-[#1A1410] text-sm">
-                          ₦{estimate.total.toLocaleString()}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-amber-900 bg-amber-500/10 p-2.5 rounded-lg border border-amber-300/60 font-semibold">
-                        <span>Deposit to Book ({estimate.depositPercent}%):</span>
-                        <span>
-                          ₦{estimate.depositAmount.toLocaleString()}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-[#6E6359]">
-                        <span>Balance on Shoot Day ({100 - estimate.depositPercent}%):</span>
-                        <span className="font-semibold text-[#1A1410]">
-                          ₦{estimate.balanceAmount.toLocaleString()}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="pt-2">
-                      <div className="p-3 rounded-xl bg-[#F8F4EE] border border-[#E5DECF] text-[11px] text-[#6E6359] flex items-center justify-between">
-                        <span>Delivery Timeline</span>
-                        <span className="font-semibold text-[#1A1410]">{estimate.deliveryTimeline}</span>
-                      </div>
+                      <p className="text-[11px] text-[#6E6359] leading-relaxed">
+                        <strong className="text-[#1A1410]">Raw files notice:</strong> Raw, unedited files are not released under any package.
+                      </p>
                     </div>
                   </div>
                 </div>

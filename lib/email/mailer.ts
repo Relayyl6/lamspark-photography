@@ -1,12 +1,11 @@
 import nodemailer, { type Transporter, type SendMailOptions } from "nodemailer";
 import { extractDateAndSlotWAT, HOLD_DURATION_MS } from "@/lib/booking-hold";
-import { SESSION_TYPES } from "@/lib/catalog/seed";
 import { getLiveSessionTypes } from "@/lib/catalog/live";
+import { getServerStudioConfig } from "@/lib/studio-config-server";
 import { getSiteUrl } from "@/lib/metadata";
 import { buildBookingIcs } from "./ics";
 import { renderBookingEmail, wrapOwnerCopyHtml } from "./templates";
-import type { BookingEmailContext, EmailPipelineEvent } from "./types";
-import { STUDIO_BUSINESS_INFO } from "./types";
+import type { BookingEmailContext, EmailPipelineEvent, StudioBusinessInfo } from "./types";
 import type { SessionTypeSlug } from "@/lib/types";
 
 let cachedTransporter: Transporter | null = null;
@@ -34,10 +33,10 @@ function getTransporter(): { transporter: Transporter; user: string } | null {
   return { transporter: cachedTransporter, user };
 }
 
-function getOwnerNotifyEmails(): string[] {
+function getOwnerNotifyEmails(dbContactEmail?: string): string[] {
   const raw =
     process.env.STUDIO_OWNER_NOTIFY_EMAIL ||
-    STUDIO_BUSINESS_INFO.email ||
+    dbContactEmail ||
     process.env.STUDIO_OWNER_EMAIL ||
     "";
   return raw
@@ -138,42 +137,69 @@ export async function loadBookingEmailContext(
       r.booking_updated_at || r.booking_created_at || r.enquiry_created_at
     ).getTime();
 
-    const liveSessions = await getLiveSessionTypes().catch(() => SESSION_TYPES);
-    const sessionMeta =
-      liveSessions[r.session_type as SessionTypeSlug] ||
-      SESSION_TYPES[r.session_type as SessionTypeSlug];
+    const [liveSessions, cfg] = await Promise.all([
+      getLiveSessionTypes(),
+      getServerStudioConfig(sql),
+    ]);
+    const sessionMeta = liveSessions[r.session_type as SessionTypeSlug];
     const sessionTitle = sessionMeta?.title || String(r.session_type || "Portrait Session");
 
-    const depositPercent = Number(r.estimate_deposit_percent) || 70;
-    const total = Number(r.estimate_total ?? answers.agreedPrice ?? 0);
+    const cleanWaDigits = (cfg.contactWhatsapp || cfg.contactPhone || "").replace(/\D/g, "");
+    const business: StudioBusinessInfo = {
+      name: cfg.studioName,
+      shortName: cfg.shortName || cfg.studioName,
+      ownerName: cfg.ownerName || "Studio",
+      location: cfg.studioLocationNote || cfg.location || "",
+      shortLocation: cfg.shortLocation || cfg.location || "",
+      phone: cfg.contactWhatsapp || cfg.contactPhone,
+      displayPhone: cfg.contactPhone,
+      whatsappUrl: `https://wa.me/${cleanWaDigits}`,
+      email: cfg.contactEmail,
+      socialHandle: cfg.socialHandle || "@lamsparksphotography",
+      bankName: cfg.bankDetails.bankName,
+      accountNumber: cfg.bankDetails.accountNumber,
+      accountName: cfg.bankDetails.accountName,
+      terms: `${cfg.depositPercent}% deposit secures your session date (non-refundable). ${cfg.rawFilesRule}`,
+    };
+
+    const depositPercent = Number(r.estimate_deposit_percent) || cfg.depositPercent || 70;
+    const rawLineItems =
+      typeof r.line_items === "string" ? JSON.parse(r.line_items) : r.line_items || [];
+    const baseLineItems = Array.isArray(rawLineItems)
+      ? rawLineItems.filter(
+          (item: any) =>
+            item?.category !== "day_of_charge" && !String(item?.id || "").startsWith("chg-")
+        )
+      : [];
+    const dayOfCharges = Array.isArray(answers.day_of_charges) ? answers.day_of_charges : [];
+    const chargeLineItems = dayOfCharges.map((c: any) => ({
+      id: c.id,
+      label: String(c.label || "Session Charge"),
+      detail: c.note ? String(c.note) : undefined,
+      amount: Number(c.amount) || 0,
+      category: "day_of_charge",
+    }));
+    const combinedLineItems = [...baseLineItems, ...chargeLineItems];
+    const chargesSum = chargeLineItems.reduce((sum: number, c: any) => sum + (Number(c.amount) || 0), 0);
+    const hasExplicitBaseItems =
+      baseLineItems.length > 0 && baseLineItems[0]?.id !== "custom-quote-line";
+    const baseTotal = hasExplicitBaseItems
+      ? baseLineItems.reduce((sum: number, it: any) => sum + (Number(it.amount) || 0), 0)
+      : Number(answers.basePriceBeforeCharges ?? r.estimate_total ?? answers.agreedPrice ?? 0);
+    const total = Math.max(0, Math.round(baseTotal + chargesSum));
     const depositAmount =
       r.estimate_deposit_amount != null
         ? Number(r.estimate_deposit_amount)
-        : Number(r.amount_expected || Math.round(total * (depositPercent / 100)));
-    const balanceAmount =
-      r.estimate_balance_amount != null
-        ? Number(r.estimate_balance_amount)
-        : Math.max(0, total - depositAmount);
-
-    const rawLineItems =
-      typeof r.line_items === "string" ? JSON.parse(r.line_items) : r.line_items || [];
-    const dayOfCharges = Array.isArray(answers.day_of_charges) ? answers.day_of_charges : [];
-    const combinedLineItems = [
-      ...(Array.isArray(rawLineItems) ? rawLineItems : []),
-      ...dayOfCharges.map((c: any) => ({
-        label: String(c.label || "Session Charge"),
-        detail: c.note ? String(c.note) : undefined,
-        amount: Number(c.amount) || 0,
-        category: "day_of_charge",
-      })),
-    ];
+        : Number(r.amount_expected || Math.round(baseTotal * (depositPercent / 100)));
+    const paidSoFar = Number(r.amount_recorded || 0) > 0 ? Number(r.amount_recorded) : depositAmount;
+    const balanceAmount = Math.max(0, total - paidSoFar);
 
     const resolvedLocationDetail =
       r.location_detail ||
       answers.locationDetail ||
       ((r.location_type || answers.locationType) === "home" || (r.location_type || answers.locationType) === "outside"
-        ? "Home Session (Abuja)"
-        : "We rent a studio space for your session; exact location confirmed after booking.");
+        ? "Home Session"
+        : cfg.studioLocationNote);
 
     return {
       enquiryId: r.enquiry_id,
@@ -195,6 +221,7 @@ export async function loadBookingEmailContext(
       purposeText: r.purpose_text || answers.purpose || null,
       feelingText: r.feeling_text || answers.feeling || null,
       createdAt: r.enquiry_created_at,
+      business,
       client: {
         id: r.client_id,
         name: r.client_name,
@@ -248,9 +275,9 @@ export async function dispatchBookingEmail(
       return { ...result, error: "Booking context not found" };
     }
 
-    const fromName = (process.env.SMTP_FROM_NAME || STUDIO_BUSINESS_INFO.name).trim();
+    const fromName = (process.env.SMTP_FROM_NAME || ctx.business.name).trim();
     const fromHeader = `"${fromName}" <${smtp.user}>`;
-    const replyTo = STUDIO_BUSINESS_INFO.email;
+    const replyTo = ctx.business.email;
     const siteUrl = getSiteUrl();
     const bookingUrl = `${siteUrl}/book?ref=${encodeURIComponent(ctx.referenceCode)}`;
 
@@ -312,7 +339,7 @@ export async function dispatchBookingEmail(
     }
 
     // 2. Send Owner Copy (with quick Studio Kanban + Client summary banner)
-    const ownerEmails = getOwnerNotifyEmails().filter(
+    const ownerEmails = getOwnerNotifyEmails(ctx.business.email).filter(
       (addr) => addr.toLowerCase() !== (clientEmail || "").toLowerCase()
     );
     if (ownerEmails.length > 0) {

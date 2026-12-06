@@ -18,6 +18,8 @@ import {
   RefreshCw,
   Percent,
   Layers,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import type { SessionTypeSlug } from "@/lib/types";
 
@@ -64,7 +66,10 @@ export function ServicesEditor() {
     }
   }, [editingSession]);
 
-  // Form State
+  const [editTitle, setEditTitle] = useState<string>("");
+  const [editTagline, setEditTagline] = useState<string>("");
+  const [editDescription, setEditDescription] = useState<string>("");
+  const [editCategory, setEditCategory] = useState<"studio" | "events" | "portraits">("studio");
   const [editPrice, setEditPrice] = useState<string>("");
   const [editPromoPrice, setEditPromoPrice] = useState<string>("");
   const [editDepositPercent, setEditDepositPercent] = useState<string>("");
@@ -73,11 +78,23 @@ export function ServicesEditor() {
   const [editPackageTiers, setEditPackageTiers] = useState<any[]>([]);
   const [newInclusionText, setNewInclusionText] = useState<{ [tierIdx: number]: string }>({});
 
+  // Create new session modal state
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [newSessionTitle, setNewSessionTitle] = useState("");
+  const [newSessionSlug, setNewSessionSlug] = useState("");
+  const [newSessionTagline, setNewSessionTagline] = useState("");
+  const [newSessionFromPrice, setNewSessionFromPrice] = useState("");
+  const [newSessionDelivery, setNewSessionDelivery] = useState("5-7 business days");
+  const [newSessionDeposit, setNewSessionDeposit] = useState("70");
+  const [newSessionCategory, setNewSessionCategory] = useState<"studio" | "events" | "portraits">("studio");
+  const [isCreating, setIsCreating] = useState(false);
+  const [deletingSlug, setDeletingSlug] = useState<string | null>(null);
+
   async function loadSessions() {
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const res = await fetch("/api/admin/sessions");
+      const res = await fetch(`/api/admin/sessions?_t=${Date.now()}`, { cache: "no-store" });
       if (!res.ok) {
         if (res.status === 401) {
           throw new Error("Session expired or unauthorized. Please re-login to the Studio.");
@@ -104,6 +121,10 @@ export function ServicesEditor() {
 
   function handleOpenEdit(session: SessionData) {
     setEditingSession(session);
+    setEditTitle(session.title || "");
+    setEditTagline(session.tagline || "");
+    setEditDescription(session.description || "");
+    setEditCategory(session.category || "studio");
     setEditPrice(
       session.priceOverride !== null
         ? String(session.priceOverride)
@@ -121,6 +142,73 @@ export function ServicesEditor() {
         : []
     );
     setNewInclusionText({});
+  }
+
+  async function handleCreateSession(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newSessionTitle.trim()) return;
+    setIsCreating(true);
+    setErrorMessage(null);
+    try {
+      const slugVal =
+        newSessionSlug.trim() ||
+        newSessionTitle
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+      const res = await fetch("/api/admin/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: slugVal,
+          title: newSessionTitle.trim(),
+          tagline: newSessionTagline.trim(),
+          fromPrice: newSessionFromPrice.trim()
+            ? parseInt(newSessionFromPrice.replace(/[^0-9]/g, ""), 10)
+            : null,
+          depositPercent: parseInt(newSessionDeposit, 10) || 70,
+          standardDeliveryDays: newSessionDelivery.trim() || "5-7 business days",
+          category: newSessionCategory,
+          packageTiers: [],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to create session");
+      setIsCreateOpen(false);
+      setNewSessionTitle("");
+      setNewSessionSlug("");
+      setNewSessionTagline("");
+      setNewSessionFromPrice("");
+      setStatusMessage(`Created session "${newSessionTitle.trim()}" in Neon DB`);
+      setTimeout(() => setStatusMessage(null), 3000);
+      await loadSessions();
+    } catch (err: any) {
+      setErrorMessage(err?.message || "Failed to create session");
+    } finally {
+      setIsCreating(false);
+    }
+  }
+
+  async function handleDeleteSession(slug: string, title: string) {
+    if (!confirm(`Delete session "${title}" (${slug}) from the catalog? This cannot be undone.`)) {
+      return;
+    }
+    setDeletingSlug(slug);
+    try {
+      const res = await fetch(`/api/admin/sessions?slug=${encodeURIComponent(slug)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Delete failed");
+      setSessions((prev) => prev.filter((s) => s.slug !== slug));
+      setStatusMessage(`Deleted session "${title}"`);
+      setTimeout(() => setStatusMessage(null), 3000);
+    } catch (err: any) {
+      setErrorMessage(err?.message || "Failed to delete session");
+    } finally {
+      setDeletingSlug(null);
+    }
   }
 
   function handleAddTier() {
@@ -218,6 +306,10 @@ export function ServicesEditor() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           slug: editingSession.slug,
+          title: editTitle.trim() || editingSession.title,
+          tagline: editTagline.trim(),
+          descriptionOverride: editDescription.trim(),
+          category: editCategory,
           priceOverride: priceNum,
           promoPrice: promoNum,
           depositPercent: depositNum,
@@ -229,25 +321,10 @@ export function ServicesEditor() {
 
       const data = await res.json();
       if (data.override) {
-        setSessions((prev) =>
-          prev.map((s) =>
-            s.slug === editingSession.slug
-              ? {
-                  ...s,
-                  priceOverride: data.override.price_override,
-                  promoPrice: data.override.promo_price,
-                  depositPercent: data.override.deposit_percent || s.depositPercent,
-                  coverImageUrl: data.override.cover_image_url,
-                  deliveryDaysOverride: data.override.delivery_days,
-                  packageTiers: data.override.package_tiers || editPackageTiers,
-                  hasOverride: true,
-                }
-              : s
-          )
-        );
-        setStatusMessage(`Saved pricing, promo & collections for ${editingSession.title}`);
+        setStatusMessage(`Saved ${editTitle.trim() || editingSession.title} to Neon DB`);
         setTimeout(() => setStatusMessage(null), 3000);
         setEditingSession(null);
+        await loadSessions();
       }
     } catch (err) {
       console.error("Failed to save session:", err);
@@ -272,12 +349,22 @@ export function ServicesEditor() {
           </p>
         </div>
 
-        {statusMessage && (
-          <div className="px-4 py-2 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-2 animate-in fade-in self-start sm:self-auto">
-            <Check className="w-4 h-4 text-emerald-600" />
-            <span>{statusMessage}</span>
-          </div>
-        )}
+        <div className="flex items-center gap-3 flex-wrap self-start sm:self-auto">
+          {statusMessage && (
+            <div className="px-4 py-2 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
+              <Check className="w-4 h-4 text-emerald-600" />
+              <span>{statusMessage}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsCreateOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-deep text-warm-white hover:bg-gold hover:text-deep text-xs font-semibold transition-all shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New Session Type</span>
+          </button>
+        </div>
       </div>
 
       {/* Services Grid or Loading / Error states */}
@@ -410,13 +497,28 @@ export function ServicesEditor() {
                     )}
                   </div>
 
-                  <button
-                    onClick={() => handleOpenEdit(session)}
-                    className="w-full py-2.5 rounded-full bg-cream hover:bg-white text-deep text-xs font-body font-semibold border border-line hover:border-gold transition-all shadow-2xs flex items-center justify-center gap-1.5"
-                  >
-                    <Edit2 className="w-3.5 h-3.5 text-gold" />
-                    <span>Edit Rates, Promo &amp; Collections</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleOpenEdit(session)}
+                      className="flex-1 py-2.5 rounded-full bg-cream hover:bg-white text-deep text-xs font-body font-semibold border border-line hover:border-gold transition-all shadow-2xs flex items-center justify-center gap-1.5"
+                    >
+                      <Edit2 className="w-3.5 h-3.5 text-gold" />
+                      <span>Edit Rates &amp; Collections</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingSlug === session.slug}
+                      onClick={() => handleDeleteSession(session.slug, session.title)}
+                      title="Delete Session Type"
+                      className="p-2.5 rounded-full bg-cream hover:bg-rose-50 text-muted hover:text-rose-700 border border-line hover:border-rose-200 transition-colors disabled:opacity-40"
+                    >
+                      {deletingSlug === session.slug ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -455,8 +557,58 @@ export function ServicesEditor() {
               {/* Top Level Session Controls */}
               <div className="p-4 bg-cream/40 rounded-xl border border-line space-y-3">
                 <span className="text-[11px] font-mono text-gold font-bold uppercase tracking-wider block">
-                  1. Overall Session Defaults
+                  1. Session Identity &amp; Overall Defaults
                 </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
+                      Session Title *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-line bg-white text-xs font-body text-deep"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
+                      Category
+                    </label>
+                    <select
+                      value={editCategory}
+                      onChange={(e) => setEditCategory(e.target.value as "studio" | "events" | "portraits")}
+                      className="w-full px-3 py-2 rounded-lg border border-line bg-white text-xs font-body text-deep"
+                    >
+                      <option value="studio">Studio</option>
+                      <option value="portraits">Portraits</option>
+                      <option value="events">Events</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
+                    Tagline
+                  </label>
+                  <input
+                    type="text"
+                    value={editTagline}
+                    onChange={(e) => setEditTagline(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-line bg-white text-xs font-body text-deep"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
+                    Description / Craft Note
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-line bg-white text-xs font-body text-deep"
+                  />
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
@@ -744,6 +896,140 @@ export function ServicesEditor() {
                   className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-deep text-warm-white text-xs font-body font-semibold hover:bg-gold hover:text-deep transition-all shadow-sm text-center"
                 >
                   {isSaving ? "Saving to DB..." : "Save Session & Collections"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Create New Session Type Modal */}
+      {mounted && isCreateOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setIsCreateOpen(false)}
+        >
+          <div
+            className="bg-warm-white rounded-2xl border border-line max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <h3 className="font-display text-xl text-deep font-semibold">Add New Session Type</h3>
+              <button
+                type="button"
+                onClick={() => setIsCreateOpen(false)}
+                className="w-7 h-7 rounded-lg border border-line flex items-center justify-center text-muted hover:text-deep"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleCreateSession} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
+                  Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newSessionTitle}
+                  onChange={(e) => setNewSessionTitle(e.target.value)}
+                  placeholder="e.g. Graduation Portraits"
+                  className="w-full px-3 py-2 rounded-lg border border-line bg-white text-xs text-deep"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
+                    Slug (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={newSessionSlug}
+                    onChange={(e) => setNewSessionSlug(e.target.value)}
+                    placeholder="auto-generated"
+                    className="w-full px-3 py-2 rounded-lg border border-line bg-white text-xs font-mono text-deep"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={newSessionCategory}
+                    onChange={(e) => setNewSessionCategory(e.target.value as "studio" | "events" | "portraits")}
+                    className="w-full px-3 py-2 rounded-lg border border-line bg-white text-xs text-deep"
+                  >
+                    <option value="studio">Studio</option>
+                    <option value="portraits">Portraits</option>
+                    <option value="events">Events</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
+                  Tagline
+                </label>
+                <input
+                  type="text"
+                  value={newSessionTagline}
+                  onChange={(e) => setNewSessionTagline(e.target.value)}
+                  placeholder="Short description shown on cards"
+                  className="w-full px-3 py-2 rounded-lg border border-line bg-white text-xs text-deep"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
+                    From Price (₦)
+                  </label>
+                  <input
+                    type="number"
+                    value={newSessionFromPrice}
+                    onChange={(e) => setNewSessionFromPrice(e.target.value)}
+                    placeholder="120000"
+                    className="w-full px-3 py-2 rounded-lg border border-line bg-white text-xs text-deep"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
+                    Deposit (%)
+                  </label>
+                  <input
+                    type="number"
+                    min="10"
+                    max="100"
+                    value={newSessionDeposit}
+                    onChange={(e) => setNewSessionDeposit(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-line bg-white text-xs text-deep"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-deep uppercase tracking-wider mb-1">
+                    Delivery
+                  </label>
+                  <input
+                    type="text"
+                    value={newSessionDelivery}
+                    onChange={(e) => setNewSessionDelivery(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-line bg-white text-xs text-deep"
+                  />
+                </div>
+              </div>
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-line text-xs font-semibold text-muted"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreating}
+                  className="px-5 py-2 rounded-xl bg-deep text-warm-white text-xs font-semibold hover:bg-gold hover:text-deep"
+                >
+                  {isCreating ? "Creating..." : "Create Session"}
                 </button>
               </div>
             </form>

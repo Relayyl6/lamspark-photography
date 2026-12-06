@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { neon } from "@neondatabase/serverless";
 import { calculateEstimate } from "@/lib/estimate/engine";
+import { getLivePackages, getLiveSessionTypes } from "@/lib/catalog/live";
+import { getServerStudioConfig } from "@/lib/studio-config-server";
 import { BookingAnswers, EnquiryRecord, SessionTypeSlug } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
+
+const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" } });
 
 export async function POST(req: NextRequest) {
   try {
@@ -39,7 +47,19 @@ export async function POST(req: NextRequest) {
     }
 
     const referenceCode = "LS-" + Math.random().toString(36).substring(2, 6).toUpperCase();
-    const estimate = calculateEstimate(sessionType, answers || {}, answers?.packageId);
+    const [livePackages, liveSessions, studioCfg] = await Promise.all([
+      getLivePackages(),
+      getLiveSessionTypes(),
+      getServerStudioConfig(sql),
+    ]);
+    const estimate = calculateEstimate(
+      sessionType,
+      answers || {},
+      answers?.packageId,
+      livePackages,
+      liveSessions[sessionType],
+      studioCfg
+    );
     const now = new Date().toISOString();
 
     const enquiryRecord: EnquiryRecord = {

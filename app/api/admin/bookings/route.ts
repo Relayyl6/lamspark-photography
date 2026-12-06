@@ -6,7 +6,11 @@ import { dispatchBookingEmail } from "@/lib/email/mailer";
 import { syncLifecycleEmailsForEnquiry, ensureEmailLogTables } from "@/lib/email/lifecycle";
 import { formatReadableDateWAT } from "@/lib/email/documents";
 
-const sql = neon(process.env.DATABASE_URL!);
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+
+const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" } });
 
 // GET: fetch all studio bookings
 export async function GET() {
@@ -88,22 +92,37 @@ export async function GET() {
     const bookings = rawBookings.map((b: any) => {
       const answers = typeof b.answers === "string" ? JSON.parse(b.answers) : (b.answers || {});
       const depositPercent = Number(b.estimate_deposit_percent) || 70;
-      const agreedPrice =
-        b.estimate_total != null
-          ? Number(b.estimate_total)
-          : answers.agreedPrice ||
-            (b.amount_expected ? Math.round(Number(b.amount_expected) / (depositPercent / 100)) : 0);
-      const depositExpected =
-        b.estimate_deposit_amount != null
-          ? Number(b.estimate_deposit_amount)
-          : Number(b.amount_expected || 0);
-      const depositRecorded = Number(b.amount_recorded || 0);
-      const balanceDue = Math.max(0, agreedPrice - (depositRecorded || depositExpected || 0));
-      const holdAnchor = new Date(b.updated_at || b.created_at).getTime();
       const rawLineItems =
         typeof b.estimate_line_items === "string"
           ? JSON.parse(b.estimate_line_items)
           : b.estimate_line_items || [];
+      const baseLineItems = Array.isArray(rawLineItems)
+        ? rawLineItems.filter(
+            (it: any) => it?.category !== "day_of_charge" && !String(it?.id || "").startsWith("chg-")
+          )
+        : [];
+      const dayOfCharges = Array.isArray(answers.day_of_charges) ? answers.day_of_charges : [];
+      const chargeItems = dayOfCharges.map((c: any) => ({
+        id: c.id,
+        label: c.label,
+        detail: c.note,
+        amount: Number(c.amount) || 0,
+        category: "day_of_charge",
+      }));
+      const chargesSum = chargeItems.reduce((s: number, c: any) => s + c.amount, 0);
+      const hasBaseItems = baseLineItems.length > 0 && baseLineItems[0]?.id !== "custom-quote-line";
+      const baseTotal = hasBaseItems
+        ? baseLineItems.reduce((s: number, it: any) => s + (Number(it.amount) || 0), 0)
+        : Number(answers.basePriceBeforeCharges ?? b.estimate_total ?? answers.agreedPrice ?? 0);
+      const agreedPrice = Math.max(0, Math.round(baseTotal + chargesSum));
+      const depositExpected =
+        b.estimate_deposit_amount != null
+          ? Number(b.estimate_deposit_amount)
+          : Number(b.amount_expected || Math.round(baseTotal * (depositPercent / 100)));
+      const depositRecorded = Number(b.amount_recorded || 0);
+      const paidSoFar = depositRecorded > 0 ? depositRecorded : depositExpected;
+      const balanceDue = Math.max(0, agreedPrice - paidSoFar);
+      const holdAnchor = new Date(b.updated_at || b.created_at).getTime();
 
       return {
         id: b.id,
@@ -131,7 +150,7 @@ export async function GET() {
         balance_due: balanceDue,
         bank_reference: b.bank_reference,
         payment_status: b.payment_status || null,
-        line_items: Array.isArray(rawLineItems) ? rawLineItems : [],
+        line_items: [...baseLineItems, ...chargeItems],
         day_of_charges: Array.isArray(answers.day_of_charges) ? answers.day_of_charges : [],
         email_logs: Array.isArray(b.email_logs) ? b.email_logs : [],
         package_id: b.package_id || answers.packageId || null,

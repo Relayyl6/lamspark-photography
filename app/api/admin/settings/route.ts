@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
+import { getServerStudioConfig } from "@/lib/studio-config-server";
 
-const sql = neon(process.env.DATABASE_URL!);
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
+
+const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" } });
 
 export async function GET() {
   const admin = await requireAdmin();
@@ -22,31 +26,32 @@ export async function GET() {
     const igToken = dbMeta.instagram_access_token || process.env.INSTAGRAM_PAGE_ACCESS_TOKEN || "";
     const verifyToken = dbMeta.webhook_verify_token || process.env.WHATSAPP_VERIFY_TOKEN || "lamsparks_secure_token_2026";
 
-    return NextResponse.json({
-      bankDetails: {
-        bankName: process.env.BANK_NAME || "Fidelity Bank",
-        accountNumber: process.env.BANK_ACCOUNT_NUMBER || "5601662438",
-        accountName: process.env.BANK_ACCOUNT_NAME || "Lamsparks Photography",
+    const studioCfg = await getServerStudioConfig(sql);
+
+    return NextResponse.json(
+      {
+        bankDetails: studioCfg.bankDetails,
+        adminEmail: studioCfg.contactEmail,
+        adminName: `${studioCfg.studioName} Admin`,
+        cloudinaryConfigured: Boolean(
+          process.env.CLOUDINARY_CLOUD_NAME &&
+          process.env.CLOUDINARY_API_KEY &&
+          process.env.CLOUDINARY_API_SECRET
+        ),
+        metaCredentials: {
+          whatsappPhoneNumberId: waPhoneId,
+          hasWhatsappToken: Boolean(waToken),
+          instagramAccountId: igAccountId,
+          hasInstagramToken: Boolean(igToken),
+          webhookVerifyToken: verifyToken,
+        },
+        webhookEndpoints: {
+          whatsappWebhookUrl: "/api/webhooks/whatsapp",
+          instagramWebhookUrl: "/api/webhooks/instagram",
+        },
       },
-      adminEmail: process.env.STUDIO_OWNER_EMAIL || "osemene@lamsparks.com",
-      adminName: process.env.STUDIO_OWNER_NAME || "Osemene (Studio Owner)",
-      cloudinaryConfigured: Boolean(
-        process.env.CLOUDINARY_CLOUD_NAME &&
-        process.env.CLOUDINARY_API_KEY &&
-        process.env.CLOUDINARY_API_SECRET
-      ),
-      metaCredentials: {
-        whatsappPhoneNumberId: waPhoneId,
-        hasWhatsappToken: Boolean(waToken),
-        instagramAccountId: igAccountId,
-        hasInstagramToken: Boolean(igToken),
-        webhookVerifyToken: verifyToken,
-      },
-      webhookEndpoints: {
-        whatsappWebhookUrl: "/api/webhooks/whatsapp",
-        instagramWebhookUrl: "/api/webhooks/instagram",
-      },
-    });
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err: any) {
     console.error("[settings GET]", err);
     return NextResponse.json({ error: err.message }, { status: 500 });

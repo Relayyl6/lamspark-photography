@@ -3,7 +3,11 @@ import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
 import { syncLifecycleEmailsForEnquiry, ensureEmailLogTables } from "@/lib/email/lifecycle";
 
-const sql = neon(process.env.DATABASE_URL!);
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+
+const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" } });
 
 // GET: return all enquiries from DB with their pipeline stages
 export async function GET() {
@@ -83,21 +87,28 @@ export async function GET() {
     const enquiries = rawEnquiries.map((e: any) => {
       const answers = typeof e.answers === "string" ? JSON.parse(e.answers) : (e.answers || {});
       const depositPercent = Number(e.estimate_deposit_percent) || 70;
-      const agreedPrice =
+      const dayOfCharges = Array.isArray(answers.day_of_charges) ? answers.day_of_charges : [];
+      const chargesSum = dayOfCharges.reduce((s: number, c: any) => s + (Number(c.amount) || 0), 0);
+      const rawBaseTotal =
         e.estimate_total != null
           ? Number(e.estimate_total)
           : answers.agreedPrice ||
             (e.amount_expected ? Math.round(Number(e.amount_expected) / (depositPercent / 100)) : 0);
+      const agreedPrice =
+        answers.chargesIncludedInTotal || chargesSum === 0
+          ? Number(rawBaseTotal)
+          : Math.max(0, Number(answers.basePriceBeforeCharges ?? rawBaseTotal) + chargesSum);
       const depositAmount =
         e.estimate_deposit_amount != null
           ? Number(e.estimate_deposit_amount)
           : e.amount_expected
           ? Number(e.amount_expected)
           : Math.round(agreedPrice * (depositPercent / 100));
+      const paidSoFar = Number(e.amount_recorded || 0) > 0 ? Number(e.amount_recorded) : depositAmount;
       const balanceAmount =
-        e.estimate_balance_amount != null
+        e.estimate_balance_amount != null && answers.chargesIncludedInTotal
           ? Number(e.estimate_balance_amount)
-          : Math.max(0, agreedPrice - depositAmount);
+          : Math.max(0, agreedPrice - paidSoFar);
 
       return {
         id: e.id,

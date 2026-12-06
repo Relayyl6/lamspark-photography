@@ -4,7 +4,7 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import type { SessionTypeMeta } from "@/lib/catalog/seed";
+import type { SessionTypeMeta } from "@/lib/types";
 
 export interface CollectionPhotoCard {
   id: string;

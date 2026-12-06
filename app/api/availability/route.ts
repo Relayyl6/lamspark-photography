@@ -5,6 +5,7 @@ import {
   extractDateAndSlotWAT,
   HOLD_DURATION_MS,
 } from "@/lib/booking-hold";
+import { getServerStudioConfig } from "@/lib/studio-config-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -84,10 +85,11 @@ export async function GET(req: NextRequest) {
       ).catch(() => []);
     });
 
-    // 2. Fetch studio calendar locks (manual slot locks and blocked days by studio)
-    const lockRows = await sql.query(
-      `SELECT value FROM settings WHERE key = 'studio_calendar_locks'`
-    ).catch(() => []);
+    // 2. Fetch studio calendar locks + DB studio_config (bookableSlots & categories)
+    const [lockRows, cfg] = await Promise.all([
+      sql.query(`SELECT value FROM settings WHERE key = 'studio_calendar_locks'`).catch(() => []),
+      getServerStudioConfig(sql).catch(() => null),
+    ]);
 
     let calendarLocks: {
       lockedSlots: Array<{ date: string; timeSlot: string; reason?: string }>;
@@ -158,6 +160,8 @@ export async function GET(req: NextRequest) {
         blockedDays: (calendarLocks.blockedDays || []).map((b) =>
           typeof b === "string" ? b : b.date
         ),
+        bookableSlots: cfg?.bookableSlots || [],
+        calendarCategories: cfg?.calendarCategories || [],
       },
       {
         headers: {

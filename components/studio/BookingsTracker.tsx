@@ -30,11 +30,9 @@ import {
   Printer,
 } from "lucide-react";
 import { extractDateAndSlotWAT, parseSlotToTimestampsWAT } from "@/lib/booking-time";
-import { STANDARD_BOOKING_SLOTS, normalizeSlotKey } from "@/lib/studio-config";
+import { normalizeSlotKey, type BookableSlotConfig } from "@/lib/studio-config";
 import { StudioCalendarManager } from "./StudioCalendarManager";
 import { EnquiryFinanceAndChargesPanel } from "./EnquiryFinanceAndChargesPanel";
-
-const STUDIO_TIME_SLOTS = STANDARD_BOOKING_SLOTS;
 
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : `${n}`;
@@ -93,10 +91,19 @@ export function BookingsTracker() {
   const [isLoadingAvailability, setIsLoadingAvailability] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [studioTimeSlots, setStudioTimeSlots] = useState<BookableSlotConfig[]>([]);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
+    fetch(`/api/config?_t=${Date.now()}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && Array.isArray(d.config?.bookableSlots)) {
+          setStudioTimeSlots(d.config.bookableSlots);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Pre-seed date, slot, and calendar month from the selected booking when opening Reschedule modal
@@ -183,7 +190,7 @@ export function BookingsTracker() {
       const takenCount =
         bookedSlots.filter((b) => b.date === dateStr).length +
         lockedSlots.filter((l) => l.date === dateStr).length;
-      const openCount = isPast || isBlocked ? 0 : Math.max(0, STUDIO_TIME_SLOTS.length - takenCount);
+      const openCount = isPast || isBlocked ? 0 : Math.max(0, studioTimeSlots.length - takenCount);
       days.push({ dateStr, dayNum: d, isCurrentMonth: true, isPast, isBlocked, openCount });
     }
 
@@ -593,21 +600,22 @@ export function BookingsTracker() {
 
                 {/* Action Controls */}
                 <div className="pt-3 border-t border-line flex items-center justify-between gap-1.5 flex-wrap">
-                  <div className="flex items-center gap-1.5">
+                  {/* Compact Action Row */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <a
                       href={`https://wa.me/${b.client.whatsapp.replace(/\D/g, "")}?text=Hello%20${encodeURIComponent(b.client.name)}!%20Regarding%20your%20upcoming%20LamSparks%20shoot%20(${b.reference_code})`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-body font-semibold transition-all shrink-0"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-body font-semibold transition-all shrink-0"
                     >
-                      <MessageCircle className="w-3.5 h-3.5" />
+                      <MessageCircle className="w-3 h-3" />
                       <span>WhatsApp</span>
                     </a>
 
                     <button
                       type="button"
                       onClick={() => setDetailBooking(b)}
-                      className="px-2.5 py-1.5 rounded-full bg-gold/15 hover:bg-gold/30 text-gold-darker border border-gold/40 text-xs font-body font-semibold transition-all inline-flex items-center gap-1 shrink-0"
+                      className="px-2.5 py-1.5 rounded-lg bg-gold/15 hover:bg-gold/30 text-gold-darker border border-gold/40 text-[11px] font-body font-semibold transition-all inline-flex items-center gap-1 shrink-0"
                       title="View full booking details"
                     >
                       <Eye className="w-3 h-3" />
@@ -618,7 +626,7 @@ export function BookingsTracker() {
                       href={`/api/booking/document?ref=${encodeURIComponent(b.reference_code)}&type=invoice`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-2.5 py-1.5 rounded-full bg-cream hover:bg-warm-white border border-line text-deep text-xs font-body font-semibold transition-all inline-flex items-center gap-1 shrink-0"
+                      className="px-2.5 py-1.5 rounded-lg bg-cream hover:bg-warm-white border border-line text-deep text-[11px] font-body font-semibold transition-all inline-flex items-center gap-1 shrink-0"
                       title="Open Printable Invoice"
                     >
                       <Printer className="w-3 h-3 text-gold" />
@@ -629,7 +637,7 @@ export function BookingsTracker() {
                       href={`/api/booking/document?ref=${encodeURIComponent(b.reference_code)}&type=receipt`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-2.5 py-1.5 rounded-full bg-cream hover:bg-warm-white border border-line text-deep text-xs font-body font-semibold transition-all inline-flex items-center gap-1 shrink-0"
+                      className="px-2.5 py-1.5 rounded-lg bg-cream hover:bg-warm-white border border-line text-deep text-[11px] font-body font-semibold transition-all inline-flex items-center gap-1 shrink-0"
                       title="Open Official Receipt"
                     >
                       <Printer className="w-3 h-3 text-emerald-700" />
@@ -637,10 +645,10 @@ export function BookingsTracker() {
                     </a>
                   </div>
 
-                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                  <div className="flex items-center gap-1.5 justify-end">
                     <button
                       onClick={() => setSelectedBooking(b)}
-                      className="px-2.5 py-1.5 rounded-full bg-cream hover:bg-warm-white border border-line text-xs font-body font-semibold text-deep transition-all shrink-0"
+                      className="px-2.5 py-1.5 rounded-lg bg-cream hover:bg-warm-white border border-line text-[11px] font-body font-semibold text-deep transition-all shrink-0"
                       title="Reschedule session"
                     >
                       Reschedule
@@ -649,7 +657,7 @@ export function BookingsTracker() {
                     {b.status === "held" && (
                       <button
                         onClick={() => handleUpdateStatus(b.id, "confirmed")}
-                        className="px-3 py-1.5 rounded-full bg-emerald-700 hover:bg-emerald-800 text-warm-white text-xs font-body font-semibold transition-all shrink-0"
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-warm-white text-[11px] font-body font-semibold transition-all shrink-0"
                       >
                         Confirm Slot
                       </button>
@@ -658,17 +666,16 @@ export function BookingsTracker() {
                     {b.status === "confirmed" && (
                       <button
                         onClick={() => handleUpdateStatus(b.id, "completed")}
-                        className="px-3 py-1.5 rounded-full bg-deep hover:bg-gold hover:text-deep text-warm-white text-xs font-body font-semibold transition-all shrink-0"
+                        className="px-2.5 py-1.5 rounded-lg bg-deep hover:bg-gold hover:text-deep text-warm-white text-[11px] font-body font-semibold transition-all shrink-0"
                       >
                         Complete Shoot
                       </button>
                     )}
 
-                    {/* Delete Trigger Button */}
                     <button
                       type="button"
                       onClick={() => setBookingToDelete(b)}
-                      className="w-8 h-8 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 flex items-center justify-center transition-colors shrink-0"
+                      className="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 flex items-center justify-center transition-colors shrink-0"
                       title={`Delete booking ${b.reference_code}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -846,7 +853,7 @@ export function BookingsTracker() {
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {STUDIO_TIME_SLOTS.map((slot) => {
+                      {studioTimeSlots.map((slot) => {
                         const { available, badge } = getSlotStatus(rescheduleDate, slot.id);
                         const isSelected = normalizeSlot(rescheduleSlot) === normalizeSlot(slot.id);
                         return (
@@ -925,8 +932,8 @@ export function BookingsTracker() {
                   Are you sure you want to permanently delete this booking for{" "}
                   <strong>{bookingToDelete.client.name}</strong> ({bookingToDelete.session_type} Session)? This will release the calendar slot and permanently remove all associated records from Neon DB. This cannot be undone.
                 </p>
-                <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5 mt-2">
-                  Note: Deleting a booking removes it on the studio side only. Because clients store a saved copy in their browser&apos;s local storage, this booking can still appear on that client&apos;s device.
+                <p className="text-[11px] text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 mt-2">
+                  This removes the booking from Neon DB, releases the slot, and automatically clears it from the client&apos;s &ldquo;My Booking&rdquo; device list on their next visit.
                 </p>
               </div>
             </div>
@@ -1130,7 +1137,7 @@ export function BookingsTracker() {
                   <span>Delete Booking</span>
                 </button>
                 <p className="text-[10px] text-muted">
-                  Deletes studio record only; client browser localStorage retains its copy.
+                  Deletes studio record &amp; syncs removal to client&apos;s My Booking list.
                 </p>
               </div>
 

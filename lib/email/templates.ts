@@ -1,5 +1,4 @@
 import type { BookingEmailContext, EmailPipelineEvent } from "./types";
-import { STUDIO_BUSINESS_INFO } from "./types";
 import { buildCrispFinancialDocumentInner, formatReadableDateWAT } from "./documents";
 import { getSiteUrl } from "@/lib/metadata";
 
@@ -239,13 +238,13 @@ function wrapAtelierEmail({
       ${
         bankNotice && ctx.estimate.depositAmount > 0
           ? `<div style="border-left:2.5px solid #C9A96E;padding:3px 0 3px 12px;margin:18px 0 0 0;font-size:12.5px;line-height:1.6;color:#443A32;">
-              <strong>Deposit Transfer:</strong> ${formatNaira(ctx.estimate.depositAmount)} to <strong>${esc(STUDIO_BUSINESS_INFO.bankName)} · ${esc(STUDIO_BUSINESS_INFO.accountNumber)}</strong> (${esc(STUDIO_BUSINESS_INFO.accountName)}), then upload proof on your booking link.
+              <strong>Deposit Transfer:</strong> ${formatNaira(ctx.estimate.depositAmount)} to <strong>${esc(ctx.business.bankName)} · ${esc(ctx.business.accountNumber)}</strong> (${esc(ctx.business.accountName)}), then upload proof on your booking link.
             </div>`
           : ""
       }
 
       <p style="margin:18px 0 0 0;font-size:13px;color:#6E6359;line-height:1.55;">
-        Questions? <a href="${esc(STUDIO_BUSINESS_INFO.whatsappUrl)}?text=${encodeURIComponent(`Hello Osemene, reaching out regarding booking ${ctx.referenceCode}`)}" style="color:#B8893A;font-weight:700;text-decoration:underline;">WhatsApp Osemene</a>.
+        Questions? <a href="${esc(ctx.business.whatsappUrl)}?text=${encodeURIComponent(`Hello ${ctx.business.ownerName}, reaching out regarding booking ${ctx.referenceCode}`)}" style="color:#B8893A;font-weight:700;text-decoration:underline;">WhatsApp ${esc(ctx.business.ownerName)}</a>.
       </p>
       <p style="margin:8px 0 0 0;font-size:11.5px;color:#8A7E72;line-height:1.5;">
         Tip: Check your spam or promotions folder if you don&apos;t see future studio updates in your primary inbox.
@@ -256,7 +255,7 @@ function wrapAtelierEmail({
 
     <!-- Footer Signoff -->
     <div style="padding:14px 4px 4px 4px;font-size:11.5px;color:#8A7E72;line-height:1.6;">
-      ${esc(STUDIO_BUSINESS_INFO.name)} · Abuja, Nigeria · ${esc(STUDIO_BUSINESS_INFO.phone)}
+      ${esc(ctx.business.name)} · Abuja, Nigeria · ${esc(ctx.business.phone)}
     </div>
   </div>
 </body>

@@ -19,9 +19,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { extractDateAndSlotWAT } from "@/lib/booking-time";
-import { STANDARD_BOOKING_SLOTS, normalizeSlotKey } from "@/lib/studio-config";
-
-const TIME_SLOTS: string[] = STANDARD_BOOKING_SLOTS.map((s) => s.id);
+import { normalizeSlotKey } from "@/lib/studio-config";
 
 interface LiveSessionOption {
   slug: string;
@@ -115,7 +113,21 @@ export function StudioCalendarManager() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalTab, setModalTab] = useState<"offline" | "block">("offline");
   const [modalDate, setModalDate] = useState<string>(() => getTodayWAT());
-  const [modalSlot, setModalSlot] = useState<string>(TIME_SLOTS[0]);
+  const [timeSlots, setTimeSlots] = useState<string[]>([]);
+  const [modalSlot, setModalSlot] = useState<string>("");
+
+  useEffect(() => {
+    fetch(`/api/config?_t=${Date.now()}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && Array.isArray(d.config?.bookableSlots)) {
+          const list = d.config.bookableSlots.map((s: any) => String(s.id || s.label));
+          setTimeSlots(list);
+          setModalSlot((prev) => prev || list[0] || "");
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [blockScope, setBlockScope] = useState<"slot" | "day">("slot");
   const [blockReason, setBlockReason] = useState("");
 
@@ -218,7 +230,7 @@ export function StudioCalendarManager() {
     }
   }
 
-  function openModal(tab: "offline" | "block", date = selectedDateStr, slot = TIME_SLOTS[0], scope: "slot" | "day" = "slot") {
+  function openModal(tab: "offline" | "block", date = selectedDateStr, slot = timeSlots[0] || "", scope: "slot" | "day" = "slot") {
     setModalTab(tab);
     setModalDate(date);
     setModalSlot(slot);
@@ -504,7 +516,7 @@ export function StudioCalendarManager() {
     const seenNorm = new Set<string>();
     const allSlotNames: string[] = [];
 
-    for (const ts of TIME_SLOTS) {
+    for (const ts of timeSlots) {
       seenNorm.add(normalizeSlot(ts));
       allSlotNames.push(ts);
     }
@@ -582,7 +594,7 @@ export function StudioCalendarManager() {
 
         <button
           type="button"
-          onClick={() => openModal("offline", selectedDateStr, TIME_SLOTS[0])}
+          onClick={() => openModal("offline", selectedDateStr, timeSlots[0] || "")}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#111827] text-white hover:bg-[#1f2937] text-xs sm:text-sm font-body font-semibold transition-all shadow-xs"
         >
           <Lock className="w-3.5 h-3.5 text-[#C9A96E]" />
@@ -779,7 +791,7 @@ export function StudioCalendarManager() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => openModal("block", selectedDateStr, TIME_SLOTS[0], "day")}
+                  onClick={() => openModal("block", selectedDateStr, timeSlots[0] || "", "day")}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 text-xs font-body font-semibold transition-all"
                 >
                   <Lock className="w-3 h-3" />
@@ -789,7 +801,7 @@ export function StudioCalendarManager() {
 
               <button
                 type="button"
-                onClick={() => openModal("block", selectedDateStr, TIME_SLOTS[0], "slot")}
+                onClick={() => openModal("block", selectedDateStr, timeSlots[0] || "", "slot")}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#111827] text-white hover:bg-[#1f2937] text-xs font-body font-semibold transition-all"
               >
                 <Plus className="w-3 h-3" />
@@ -1055,7 +1067,7 @@ export function StudioCalendarManager() {
                         onChange={(e) => setModalSlot(e.target.value)}
                         className="w-full px-3 py-2 rounded-lg border border-gray-200 text-xs font-body text-[#111827] focus:outline-none focus:border-[#111827]"
                       >
-                        {TIME_SLOTS.map((ts) => (
+                        {timeSlots.map((ts) => (
                           <option key={ts} value={ts}>
                             {ts}
                           </option>

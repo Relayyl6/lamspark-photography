@@ -32,20 +32,7 @@ interface LockedSlot {
   reason?: string;
 }
 
-const CATEGORIES = [
-  { id: "portrait", slug: "official-portrait", label: "Portraits" },
-  { id: "birthday", slug: "birthday", label: "Birthday" },
-  { id: "wedding", slug: "wedding", label: "Wedding" },
-  { id: "pre-wedding", slug: "pre-wedding", label: "Pre-wedding" },
-  { id: "family", slug: "toddler", label: "Family" },
-  { id: "convocation", slug: "convocation", label: "Convocation" },
-  { id: "event", slug: "event", label: "Event" },
-  { id: "maternity", slug: "maternity", label: "Maternity" },
-];
-
-import { STANDARD_BOOKING_SLOTS, normalizeSlotKey } from "@/lib/studio-config";
-
-const STANDARD_TIME_SLOTS = STANDARD_BOOKING_SLOTS.map((s) => s.id);
+import { normalizeSlotKey, type CalendarCategoryConfig } from "@/lib/studio-config";
 
 function pad(n: number): string {
   return n < 10 ? `0${n}` : `${n}`;
@@ -60,10 +47,11 @@ function normalizeDate(d: string): string {
 }
 
 export function LiveCalendarSection() {
-  const [selectedCategory, setSelectedCategory] = useState(CATEGORIES[0]);
+  const [categories, setCategories] = useState<CalendarCategoryConfig[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<CalendarCategoryConfig | null>(null);
+  const [timeSlotsList, setTimeSlotsList] = useState<string[]>([]);
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedDayStr, setSelectedDayStr] = useState<string>(() => {
-    // Default to tomorrow or today's date in YYYY-MM-DD
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     return `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
@@ -78,7 +66,7 @@ export function LiveCalendarSection() {
 
   const monthParam = `${currentDate.getFullYear()}-${pad(currentDate.getMonth() + 1)}`;
 
-  // Fetch live availability directly from the server with cache-busting
+  // Fetch live availability + DB-configured slots & categories directly from Neon
   const fetchAvailability = React.useCallback(() => {
     setIsLoading(true);
     fetch(`/api/availability?month=${monthParam}&_t=${Date.now()}`, {
@@ -91,6 +79,13 @@ export function LiveCalendarSection() {
           setBookedSlots(data.bookedSlots || []);
           setLockedSlots(data.lockedSlots || []);
           setBlockedDays(data.blockedDays || []);
+          if (Array.isArray(data.bookableSlots) && data.bookableSlots.length > 0) {
+            setTimeSlotsList(data.bookableSlots.map((s: any) => String(s.id || s.label)));
+          }
+          if (Array.isArray(data.calendarCategories) && data.calendarCategories.length > 0) {
+            setCategories(data.calendarCategories);
+            setSelectedCategory((prev) => prev || data.calendarCategories[0]);
+          }
         }
       })
       .catch((err) => console.error("Failed to load availability:", err))
@@ -179,7 +174,7 @@ export function LiveCalendarSection() {
       const dateBookings = bookedSlots.filter((b) => b.date === dateStr);
       const dateLocks = lockedSlots.filter((l) => l.date === dateStr);
       const bookedCount = dateBookings.length + dateLocks.length;
-      const openCount = isPast || isBlocked ? 0 : Math.max(0, STANDARD_TIME_SLOTS.length - bookedCount);
+      const openCount = isPast || isBlocked ? 0 : Math.max(0, timeSlotsList.length - bookedCount);
 
       days.push({
         dateStr,
@@ -194,7 +189,7 @@ export function LiveCalendarSection() {
     }
 
     return days;
-  }, [currentDate, bookedSlots, lockedSlots, blockedDays]);
+  }, [currentDate, bookedSlots, lockedSlots, blockedDays, timeSlotsList]);
 
   // Selected date info
   const selectedDayObj = useMemo(() => {
@@ -218,7 +213,7 @@ export function LiveCalendarSection() {
 
     const normTargetDate = normalizeDate(selectedDayStr);
 
-    return STANDARD_TIME_SLOTS.map((slot) => {
+    return timeSlotsList.map((slot) => {
       const normSlot = normalizeSlot(slot);
 
       // Check if slot is booked by a client
@@ -255,7 +250,7 @@ export function LiveCalendarSection() {
 
       return { slot, status: "open", label: "Open" };
     });
-  }, [selectedDayStr, bookedSlots, lockedSlots, selectedDayObj]);
+  }, [selectedDayStr, bookedSlots, lockedSlots, selectedDayObj, timeSlotsList]);
 
   const openSlotCount = slotStatuses.filter((s) => s.status === "open").length;
   const bookedSlotCount = slotStatuses.filter(
@@ -272,8 +267,8 @@ export function LiveCalendarSection() {
 
         {/* Category Filter Chips */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none pt-1">
-          {CATEGORIES.map((cat) => {
-            const isSelected = selectedCategory.id === cat.id;
+          {categories.map((cat) => {
+            const isSelected = selectedCategory?.id === cat.id;
             return (
               <button
                 key={cat.id}
@@ -398,7 +393,7 @@ export function LiveCalendarSection() {
           <div className="lg:col-span-5 lg:sticky lg:top-24 p-6 sm:p-8 rounded-3xl bg-white border border-[#E5DECF] shadow-xs space-y-6">
             <div className="space-y-1">
               <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#C9A96E] font-bold block">
-                {selectedCategory.label.toUpperCase()}
+                {selectedCategory?.label ? selectedCategory.label.toUpperCase() : "SESSION SCHEDULE"}
               </span>
               <h3 className="font-headline text-2xl sm:text-3xl uppercase tracking-tight text-[#1A1410] font-black">
                 {selectedDayObj?.formatted || "SELECT A DATE"}
@@ -468,7 +463,7 @@ export function LiveCalendarSection() {
                 </div>
 
                 <Link
-                  href={`/book?session=${selectedCategory.slug}&date=${selectedDayStr}&time=${encodeURIComponent(selectedSlot)}`}
+                  href={`/book?session=${selectedCategory?.slug || "family"}&date=${selectedDayStr}&time=${encodeURIComponent(selectedSlot)}`}
                   className="w-full inline-flex items-center justify-center gap-2 p-3.5 rounded-full bg-[#C9A96E] hover:bg-[#b5955a] text-[#111111] text-xs font-bold uppercase tracking-wider transition-all shadow-md group"
                 >
                   <span>Book this time slot</span>
@@ -492,7 +487,7 @@ export function LiveCalendarSection() {
 
         <a
           href={`https://wa.me/2348130847299?text=${encodeURIComponent(
-            `Hello Osemene! I was browsing your live studio calendar for ${selectedCategory.label} around ${selectedDayStr}. Is a session available?`
+            `Hello Osemene! I was browsing your live studio calendar for ${selectedCategory?.label || "a session"} around ${selectedDayStr}. Is a session available?`
           )}`}
           target="_blank"
           rel="noopener noreferrer"

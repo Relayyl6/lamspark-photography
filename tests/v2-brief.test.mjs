@@ -264,43 +264,57 @@ async function runTests() {
       passed++;
     }
 
-    // Test 9: Family tiers, 70% deposit, home logistics, and Day-of surcharge rules
+    // Test 9: DB-sourced Family tiers, deposit %, home logistics, and Day-of surcharge rules
     {
-      assert.equal(studioCfg.getFamilyTier(7).tier, "tierA");
-      assert.equal(studioCfg.getFamilyTier(8).tier, "tierB");
-      assert.equal(studioCfg.getFamilyTier(16).tier, "quote");
-      assert.equal(studioCfg.getFamilyExtraPictureRate(5), 15000);
-      assert.equal(studioCfg.getFamilyExtraPictureRate(10), 20000);
+      const rows = await sql.query(`SELECT value FROM settings WHERE key = 'studio_config' LIMIT 1`);
+      assert.equal(rows.length, 1, "studio_config must be seeded in settings table");
+      const cfg = studioCfg.normalizeStudioConfig(rows[0].value);
+      assert.equal(studioCfg.getFamilyTier(cfg.family.tierAMax, cfg).tier, "tierA");
+      assert.equal(studioCfg.getFamilyTier(cfg.family.tierAMax + 1, cfg).tier, "tierB");
+      assert.equal(studioCfg.getFamilyTier(cfg.family.tierBMax + 1, cfg).tier, "quote");
+      assert.equal(
+        studioCfg.getFamilyExtraPictureRate(5, cfg),
+        cfg.family.extraPictureTierAFee
+      );
+      assert.equal(
+        studioCfg.getFamilyExtraPictureRate(cfg.family.tierAMax + 2, cfg),
+        cfg.family.extraPictureTierBFee
+      );
 
-      // Privacy fee is 0 by default (user override: "there's no privacy fee")
-      assert.equal(studioCfg.computePrivacyFee("family", "no"), 0);
+      // Privacy fee matches live DB config
+      const expectedPrivacy = cfg.privacyFeeEnabled ? cfg.privacyFeeAmount : 0;
+      assert.equal(studioCfg.computePrivacyFee("family", "no", cfg), expectedPrivacy);
 
       // Day-of Additional People:
-      // 1) Same tier: booked 4, arrived 6 -> 2 * 5,000 = 10,000
+      // 1) Same tier: booked 4, arrived 6 -> 2 * additionalPersonSameTierFee
       const sameTier = studioCfg.computeAdditionalPeopleDayOf({
         bookedPeopleCount: 4,
         actualHeadcount: 6,
-        packageIdOrName: "Dynasty",
+        packageIdOrName: cfg.family.packages[1]?.name || "Dynasty",
+        config: cfg,
       });
-      assert.equal(sameTier.amount, 10000);
+      assert.equal(sameTier.amount, 2 * cfg.family.additionalPersonSameTierFee);
       assert.equal(sameTier.mode, "same_tier");
 
-      // 2) Cross tier: booked 7, arrived 9 on Dynasty (320,000 - 250,000 = 70,000 instead of 2 * 5,000)
+      // 2) Cross tier: booked at tierAMax, arrived in tierB on second package
+      const pkg = cfg.family.packages[1];
       const crossTier = studioCfg.computeAdditionalPeopleDayOf({
-        bookedPeopleCount: 7,
-        actualHeadcount: 9,
-        packageIdOrName: "Dynasty",
+        bookedPeopleCount: cfg.family.tierAMax,
+        actualHeadcount: cfg.family.tierAMax + 2,
+        packageIdOrName: pkg.name,
+        config: cfg,
       });
-      assert.equal(crossTier.amount, 70000);
+      assert.equal(crossTier.amount, pkg.priceTierB - pkg.priceTierA);
       assert.equal(crossTier.mode, "tier_upgrade");
 
-      // 3) Above 15: manual quote required
-      const over15 = studioCfg.computeAdditionalPeopleDayOf({
-        bookedPeopleCount: 8,
-        actualHeadcount: 17,
-        packageIdOrName: "Top Notch",
+      // 3) Above tierBMax: manual quote required
+      const overMax = studioCfg.computeAdditionalPeopleDayOf({
+        bookedPeopleCount: cfg.family.tierAMax + 1,
+        actualHeadcount: cfg.family.tierBMax + 2,
+        packageIdOrName: cfg.family.packages[2]?.name || "Top Notch",
+        config: cfg,
       });
-      assert.equal(over15.manualQuoteRequired, true);
+      assert.equal(overMax.manualQuoteRequired, true);
       passed++;
     }
 

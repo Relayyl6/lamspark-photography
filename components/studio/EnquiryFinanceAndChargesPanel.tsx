@@ -18,7 +18,6 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
-  DEFAULT_STUDIO_CONFIG,
   computeAdditionalPeopleDayOf,
   getFamilyExtraPictureRate,
   type StudioConfig,
@@ -66,7 +65,7 @@ export function EnquiryFinanceAndChargesPanel({
   emailLogs: initialLogs = [],
   onUpdated,
 }: EnquiryFinanceAndChargesPanelProps) {
-  const [config, setConfig] = useState<StudioConfig>(DEFAULT_STUDIO_CONFIG);
+  const [config, setConfig] = useState<StudioConfig | null>(null);
   const [bespokeInput, setBespokeInput] = useState<string>(agreedPrice > 0 ? String(agreedPrice) : "");
   const [savingBespoke, setSavingBespoke] = useState(false);
 
@@ -91,14 +90,16 @@ export function EnquiryFinanceAndChargesPanel({
   const [resendingType, setResendingType] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/config")
+    fetch(`/api/config?_t=${Date.now()}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         if (d.success && d.config) setConfig(d.config);
       })
       .catch(() => {});
 
-    fetch(`/api/admin/bookings/email-resend?enquiryId=${encodeURIComponent(enquiryId)}`)
+    fetch(`/api/admin/bookings/email-resend?enquiryId=${encodeURIComponent(enquiryId)}&_t=${Date.now()}`, {
+      cache: "no-store",
+    })
       .then((r) => r.json())
       .then((d) => {
         if (d.success && Array.isArray(d.lifecycle)) {
@@ -108,11 +109,20 @@ export function EnquiryFinanceAndChargesPanel({
       .catch(() => {});
   }, [enquiryId]);
 
+  if (!config) {
+    return (
+      <div className="p-4 rounded-2xl border border-line bg-warm-white text-xs text-muted flex items-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-gold" />
+        <span>Loading booking financials &amp; studio rules...</span>
+      </div>
+    );
+  }
+
   const charges: DayOfChargeItem[] = Array.isArray(answers.day_of_charges)
     ? answers.day_of_charges
     : [];
 
-  const bookedPeopleCount = Number(answers.peopleCount || 2);
+  const bookedPeopleCount = Number(answers.peopleCount || config.family.tierAMin);
   const peoplePreview = computeAdditionalPeopleDayOf({
     bookedPeopleCount,
     actualHeadcount,
@@ -120,10 +130,15 @@ export function EnquiryFinanceAndChargesPanel({
     config,
   });
 
+  const nonFamilyPicAddon = (config.addOns || []).find(
+    (a) =>
+      (a.sessionType === sessionType || a.kind === "per_image") &&
+      Number(a.price) > 0
+  );
   const extraPicRate =
     sessionType === "family"
       ? getFamilyExtraPictureRate(bookedPeopleCount, config)
-      : 10000;
+      : Number(nonFamilyPicAddon?.price || 0);
 
   const latenessCalcAmount = config.latenessFeePerHour
     ? config.latenessFeeAmount * Math.max(1, latenessHours)
@@ -157,6 +172,10 @@ export function EnquiryFinanceAndChargesPanel({
   }
 
   async function handleAddCharge() {
+    if (!config) {
+      setActionError("Studio pricing configuration is still loading.");
+      return;
+    }
     setSavingCharge(true);
     setActionError(null);
     setActionSuccess(null);
@@ -319,8 +338,8 @@ export function EnquiryFinanceAndChargesPanel({
             <span className="text-[10px] uppercase font-mono text-muted block">Session Location</span>
             <span className="text-deep font-medium">
               {locationType === "home" || answers.locationType === "home"
-                ? `Home Session · ${answers.locationDetail || locationDetail || "Abuja"}`
-                : `Studio · ${locationDetail || answers.locationDetail || "We rent a studio space; location confirmed after booking"}`}
+                ? `Home Session · ${answers.locationDetail || locationDetail || ""}`
+                : `Studio · ${locationDetail || answers.locationDetail || config.studioLocationNote}`}
             </span>
           </div>
           <div>

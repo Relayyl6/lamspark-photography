@@ -784,7 +784,7 @@ export function SettingsManager() {
               Bank Institution
             </span>
             <span className="font-display text-base font-semibold text-deep">
-              {data?.bankDetails.bankName || "Fidelity Bank"}
+              {data?.bankDetails?.bankName || "—"}
             </span>
           </div>
 
@@ -794,11 +794,11 @@ export function SettingsManager() {
             </span>
             <div className="flex items-center justify-between">
               <span className="font-mono text-base font-bold text-deep tracking-wider">
-                {data?.bankDetails.accountNumber || "5601662438"}
+                {data?.bankDetails?.accountNumber || "—"}
               </span>
               <button
                 type="button"
-                onClick={() => handleCopy(data?.bankDetails.accountNumber || "5601662438", "account")}
+                onClick={() => data?.bankDetails?.accountNumber && handleCopy(data.bankDetails.accountNumber, "account")}
                 className="text-muted hover:text-deep p-1 rounded hover:bg-cream transition-colors"
                 title="Copy Account Number"
               >
@@ -816,7 +816,7 @@ export function SettingsManager() {
               Account Beneficiary
             </span>
             <span className="font-display text-sm font-semibold text-deep line-clamp-1">
-              {data?.bankDetails.accountName || "Lamsparks Photography"}
+              {data?.bankDetails?.accountName || "—"}
             </span>
           </div>
         </div>

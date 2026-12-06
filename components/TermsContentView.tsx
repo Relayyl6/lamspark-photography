@@ -4,8 +4,7 @@ import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { ShieldCheck, ArrowRight } from "lucide-react";
 import type { StudioConfig } from "@/lib/studio-config";
-import type { PackageItem } from "@/lib/types";
-import type { SessionTypeMeta } from "@/lib/catalog/seed";
+import type { PackageItem, SessionTypeMeta } from "@/lib/types";
 
 interface TermsContentViewProps {
   config: StudioConfig;
@@ -34,13 +33,13 @@ export function TermsContentView({
     [packages, selectedSlug]
   );
 
-  // Extract outfit limits from each service's live packages cleanly (no hardcoding!)
+  // Extract outfit limits cleanly from each service's live packages stored in Neon DB
   const dynamicOutfitLimitsText = useMemo(() => {
     if (isFamily) {
       return config.family.packages.map((p) => `${p.name} allows ${p.outfitsText}`).join(", ");
     }
     if (servicePackages.length === 0) {
-      return "Cluster of Cool allows 1 outfit, Dynasty allows 2, and Top Notch allows 3 to 4";
+      return "Each collection specifies its permitted outfits at booking";
     }
     const parts = servicePackages.map((pkg) => {
       const incMatch = pkg.inclusions
@@ -52,8 +51,17 @@ export function TermsContentView({
     return parts.join("; ");
   }, [isFamily, config.family.packages, servicePackages]);
 
+  const nonFamilyExtraPicFee = useMemo(() => {
+    const match = (config.addOns || []).find(
+      (a) =>
+        (a.sessionType === selectedSlug || a.sessionType === "all" || a.kind === "per_image") &&
+        Number(a.price) > 0
+    );
+    return match ? Number(match.price) : null;
+  }, [config.addOns, selectedSlug]);
+
   const showPrivacyFeeClause = Boolean(config.privacyFeeEnabled && config.privacyFeeAmount > 0);
-  const showFamilyPrivacyClause =
+  const showApplicablePrivacyFeeClause =
     showPrivacyFeeClause && (config.privacyFeeScope === "all" || isFamily);
 
   return (
@@ -190,7 +198,7 @@ export function TermsContentView({
                 Home sessions carry a flat logistics fee of{" "}
                 <strong>₦{config.family.homeAbujaLogisticsFee.toLocaleString()}</strong>, added to your chosen package price. This covers transport and set up of our equipment within Abuja.
               </li>
-              <li>Homes outside Abuja are quoted separately based on location.</li>
+              <li>Homes outside Abuja: <strong>{config.family.homeOutsideAbujaLabel}</strong>.</li>
               <li>
                 Please prepare a clean, well lit space with enough room for our backdrop and lighting. We will advise you on the best spot when you book.
               </li>
@@ -272,18 +280,23 @@ export function TermsContentView({
             {isFamily ? (
               <li>
                 Extra edited pictures are available at{" "}
-                <strong>₦{config.family.extraPictureTierAFee.toLocaleString()}</strong> per picture for families of{" "}
-                {config.family.tierAMin} to {config.family.tierAMax}, and{" "}
-                <strong>₦{config.family.extraPictureTierBFee.toLocaleString()}</strong> per picture for families of{" "}
-                {config.family.tierBMin} to {config.family.tierBMax}.
+                <strong>₦{config.family.extraPictureTierAFee.toLocaleString()}</strong> per picture for {config.family.tierALabel.toLowerCase()}, and{" "}
+                <strong>₦{config.family.extraPictureTierBFee.toLocaleString()}</strong> per picture for {config.family.tierBLabel.toLowerCase()}.
               </li>
             ) : (
               <li>
-                Extra edited pictures are available at your session tier rate and billed with your balance.
+                Extra edited pictures are available at{" "}
+                {nonFamilyExtraPicFee ? (
+                  <strong>₦{nonFamilyExtraPicFee.toLocaleString()} per picture</strong>
+                ) : (
+                  "your session tier rate"
+                )}{" "}
+                and billed with your shoot-day balance.
               </li>
             )}
             <li>
-              Please make your selection promptly. Delivery timelines are confirmed with you at booking.
+              Please make your selection promptly. Unpaid slot holds expire automatically after{" "}
+              <strong>{config.holdHours} hours</strong> if deposit proof is not submitted. Delivery timelines are confirmed with you at booking.
             </li>
             {config.expressDeliveryEnabled && (
               <li>
@@ -292,7 +305,7 @@ export function TermsContentView({
               </li>
             )}
             <li>
-              <strong>We do not release our raw files.</strong> Raw, unedited files are not provided under any package.
+              <strong>{config.rawFilesRule}</strong>
             </li>
             {isFamily && (
               <li>
@@ -329,7 +342,7 @@ export function TermsContentView({
               By default, we may use selected images for our portfolio, website, and social media.
             </li>
             <li>
-              {showFamilyPrivacyClause ? (
+              {showApplicablePrivacyFeeClause ? (
                 <>
                   If you prefer that your pictures are not shared anywhere, an image privacy fee of{" "}
                   <strong>₦{config.privacyFeeAmount.toLocaleString()}</strong> applies. Select this during booking, which counts as notice in writing, and we will keep your images private.

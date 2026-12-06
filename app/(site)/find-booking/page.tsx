@@ -79,19 +79,70 @@ export default function FindBookingPage() {
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
-  // Load saved bookings from device localStorage
+  const [sessionTitleMap, setSessionTitleMap] = useState<Record<string, string>>({});
+  const [waNumber, setWaNumber] = useState("2348130847299");
+
+  function resolveTitle(raw?: string): string {
+    if (!raw) return "Atelier Session";
+    const slug = raw.toLowerCase().trim();
+    if (sessionTitleMap[slug]) return sessionTitleMap[slug];
+    return slug.split(/[-_]+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  }
+
+  // Load saved bookings from device localStorage AND sync with Neon DB (purges bookings deleted in studio admin)
   useEffect(() => {
+    fetch("/api/sessions", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.sessions)) {
+          const map: Record<string, string> = {};
+          for (const s of d.sessions) map[String(s.slug).toLowerCase()] = s.title;
+          setSessionTitleMap(map);
+        }
+        if (d.config?.contactWhatsapp) {
+          setWaNumber(String(d.config.contactWhatsapp).replace(/\D/g, "") || "2348130847299");
+        }
+      })
+      .catch(() => {});
+
+    let parsed: SavedBookingItem[] = [];
     try {
       const raw = localStorage.getItem("lamsparks_saved_bookings");
       if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          setDeviceBookings(parsed);
-        }
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) parsed = arr;
       }
     } catch (e) {
       console.warn("Could not read local bookings", e);
     }
+    if (parsed.length === 0) return;
+    setDeviceBookings(parsed);
+
+    const refs = parsed.map((b) => b.referenceCode).filter(Boolean).join(",");
+    if (!refs) return;
+
+    fetch(`/api/booking?refs=${encodeURIComponent(refs)}&_t=${Date.now()}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data?.success || !data.activeBookings) return;
+        const synced = parsed
+          .filter((b) => Boolean(data.activeBookings[String(b.referenceCode).toUpperCase()]))
+          .map((b) => {
+            const live = data.activeBookings[String(b.referenceCode).toUpperCase()];
+            return {
+              ...b,
+              status: live.status || b.status,
+              shootStart: live.shootDateFormatted && live.shootTimeSlot
+                ? `${live.shootDateFormatted} at ${live.shootTimeSlot}`
+                : live.shootStart || b.shootStart,
+            };
+          });
+        setDeviceBookings(synced);
+        try {
+          localStorage.setItem("lamsparks_saved_bookings", JSON.stringify(synced));
+        } catch {}
+      })
+      .catch(() => {});
   }, []);
 
   // Remove a booking from local device history
@@ -153,7 +204,7 @@ export default function FindBookingPage() {
         const shootStart = data.booking.shootStart || (data.booking.answers?.selectedDate ? `${data.booking.answers.selectedDate} at ${data.booking.answers.timeSlot || ""}` : "");
         const newRecord: SavedBookingItem = {
           referenceCode: data.booking.referenceCode,
-          sessionTitle: formatSessionTitle(data.booking.answers?.sessionTypeName || data.booking.sessionType || "Atelier Session"),
+          sessionTitle: resolveTitle(data.booking.answers?.sessionTypeName || data.booking.sessionType || "Atelier Session"),
           shootStart,
           status: data.booking.status || "awaiting_deposit",
           createdAt: new Date().toISOString(),
@@ -229,7 +280,7 @@ export default function FindBookingPage() {
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <h3 className="font-serif text-lg sm:text-xl font-semibold text-[#1A1410] group-hover:text-[#C9A96E] transition-colors leading-snug">
-                          {formatSessionTitle(b.sessionTitle)}
+                          {resolveTitle(b.sessionTitle)}
                         </h3>
                         {b.status && (
                           <span
@@ -344,7 +395,7 @@ export default function FindBookingPage() {
             </div>
 
             <a
-              href="https://wa.me/2348130847299?text=Hello%20LamSparks%20Studio!%20I%20need%20help%20locating%20my%20session%20booking%20reference."
+              href={`https://wa.me/${waNumber}?text=Hello%20LamSparks%20Studio!%20I%20need%20help%20locating%20my%20session%20booking%20reference.`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#1A1410] text-[#FDFBF8] hover:bg-[#C9A96E] hover:text-[#111111] text-xs font-bold uppercase tracking-wider transition-all shadow-sm shrink-0"

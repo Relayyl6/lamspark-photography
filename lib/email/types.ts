@@ -4,6 +4,23 @@ export interface EstimateLineItem {
   category?: string;
 }
 
+export interface StudioBusinessInfo {
+  name: string;
+  shortName: string;
+  ownerName: string;
+  location: string;
+  shortLocation: string;
+  phone: string;
+  displayPhone: string;
+  whatsappUrl: string;
+  email: string;
+  socialHandle: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  terms: string;
+}
+
 export interface BookingEmailContext {
   enquiryId: string;
   referenceCode: string;
@@ -23,6 +40,7 @@ export interface BookingEmailContext {
   purposeText: string | null;
   feelingText: string | null;
   createdAt: string;
+  business: StudioBusinessInfo;
   client: {
     id: string;
     name: string;
@@ -59,20 +77,3 @@ export type EmailPipelineEvent =
   | "cancelled"
   | "stage_updated"
   | "receipt_issued";
-
-export const STUDIO_BUSINESS_INFO = {
-  name: "LamSparks Photography",
-  shortName: "LamSparks.",
-  ownerName: "Osemene",
-  location: "Abuja, FCT, Nigeria (Rented studio space confirmed after booking · Home sessions across Abuja)",
-  shortLocation: "FCT, ABUJA",
-  phone: "+234 813 084 7299",
-  displayPhone: "08130847299",
-  whatsappUrl: "https://wa.me/2348130847299",
-  email: "Lamsparksphotography@gmail.com",
-  socialHandle: "@lamsparksphotography",
-  bankName: process.env.BANK_NAME || "Fidelity Bank",
-  accountNumber: process.env.BANK_ACCOUNT_NUMBER || "5601662438",
-  accountName: process.env.BANK_ACCOUNT_NAME || "Lamsparks Photography",
-  terms: "70% deposit secures your session date (non-refundable). We do not release our raw files.",
-};

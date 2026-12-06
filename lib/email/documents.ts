@@ -1,5 +1,4 @@
 import type { BookingEmailContext } from "./types";
-import { STUDIO_BUSINESS_INFO } from "./types";
 import { getSiteUrl } from "@/lib/metadata";
 
 function esc(str: unknown): string {
@@ -53,7 +52,7 @@ function buildBookingSummaryLines(ctx: BookingEmailContext): { label: string; va
   }
   details.push({
     label: "Location",
-    value: ctx.locationDetail || STUDIO_BUSINESS_INFO.location,
+    value: ctx.locationDetail || ctx.business.location,
   });
   if (ctx.answers?.outfitsText) {
     details.push({ label: "Outfits Plan", value: String(ctx.answers.outfitsText) });
@@ -173,12 +172,12 @@ export function buildCrispFinancialDocumentInner(
         </div>
       </td>
       <td class="doc-split-cell" valign="top" align="right" style="padding-bottom:14px;">
-        <div style="font-size:17px;font-weight:800;color:#111111;margin:0 0 4px 0;">${esc(STUDIO_BUSINESS_INFO.name)}</div>
+        <div style="font-size:17px;font-weight:800;color:#111111;margin:0 0 4px 0;">${esc(ctx.business.name)}</div>
         <div style="font-size:11.5px;color:#4B5563;line-height:1.55;">
-          ${esc(STUDIO_BUSINESS_INFO.shortLocation)}<br/>
-          Tel: ${esc(STUDIO_BUSINESS_INFO.displayPhone)}<br/>
-          IG/FB: ${esc(STUDIO_BUSINESS_INFO.socialHandle)}<br/>
-          ${esc(STUDIO_BUSINESS_INFO.email)}
+          ${esc(ctx.business.shortLocation)}<br/>
+          Tel: ${esc(ctx.business.displayPhone)}<br/>
+          IG/FB: ${esc(ctx.business.socialHandle)}<br/>
+          ${esc(ctx.business.email)}
         </div>
         <div style="margin-top:8px;font-size:11px;font-weight:800;letter-spacing:0.08em;color:${statusColor};">
           STATUS: ${statusBadgeText}
@@ -302,10 +301,10 @@ export function buildCrispFinancialDocumentInner(
   <div style="border-top:1px solid #E5E7EB;margin-top:10px;padding-top:14px;font-size:11.5px;color:#4B5563;line-height:1.6;">
     ${
       !isReceipt && balanceDue > 0
-        ? `<div><strong>Balance Payment Account:</strong> ${esc(STUDIO_BUSINESS_INFO.bankName)} · <strong>${esc(STUDIO_BUSINESS_INFO.accountNumber)}</strong> (${esc(STUDIO_BUSINESS_INFO.accountName)})</div>`
+        ? `<div><strong>Balance Payment Account:</strong> ${esc(ctx.business.bankName)} · <strong>${esc(ctx.business.accountNumber)}</strong> (${esc(ctx.business.accountName)})</div>`
         : ""
     }
-    <div><strong>Terms:</strong> ${esc(STUDIO_BUSINESS_INFO.terms)}</div>
+    <div><strong>Terms:</strong> ${esc(ctx.business.terms)}</div>
     <div style="margin-top:8px;">
       <a href="${esc(bookingUrl)}" style="color:#111111;font-weight:700;text-decoration:underline;">View Live Booking Portal (${esc(ctx.referenceCode)})</a>
       &nbsp;&middot;&nbsp;
@@ -315,8 +314,8 @@ export function buildCrispFinancialDocumentInner(
 
   <!-- Centered Footer -->
   <div style="text-align:center;margin-top:20px;padding-top:14px;border-top:1px solid #F3F4F6;font-size:11.5px;color:#6B7280;line-height:1.6;">
-    Thank you for choosing ${esc(STUDIO_BUSINESS_INFO.name)}.<br/>
-    If you have any questions about this document, reach us anytime on WhatsApp (${esc(STUDIO_BUSINESS_INFO.phone)}).
+    Thank you for choosing ${esc(ctx.business.name)}.<br/>
+    If you have any questions about this document, reach us anytime on WhatsApp (${esc(ctx.business.phone)}).
   </div>
 </div>`;
 }
@@ -333,8 +332,8 @@ export function buildPrintableDocumentPage(
   const bookingUrl = `${siteUrl}/book?ref=${encodeURIComponent(ctx.referenceCode)}`;
   const title =
     kind === "receipt"
-      ? `OFFICIAL RECEIPT - ${ctx.referenceCode} | ${STUDIO_BUSINESS_INFO.name}`
-      : `INVOICE - ${ctx.referenceCode} | ${STUDIO_BUSINESS_INFO.name}`;
+      ? `OFFICIAL RECEIPT - ${ctx.referenceCode} | ${ctx.business.name}`
+      : `INVOICE - ${ctx.referenceCode} | ${ctx.business.name}`;
   const inner = buildCrispFinancialDocumentInner(ctx, kind);
 
   return `<!DOCTYPE html>
