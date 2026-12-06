@@ -170,10 +170,14 @@ export function LiveCalendarSection() {
       const isToday = dateStr === todayStr;
       const isBlocked = blockedDays.includes(dateStr);
 
-      // Count booked/locked on this date
-      const dateBookings = bookedSlots.filter((b) => b.date === dateStr);
-      const dateLocks = lockedSlots.filter((l) => l.date === dateStr);
-      const bookedCount = dateBookings.length + dateLocks.length;
+      // Count occupied slots matching configured bookable slots
+      const bookedCount = timeSlotsList.filter((slot) => {
+        const ns = normalizeSlot(slot);
+        return (
+          bookedSlots.some((b) => normalizeDate(b.date) === dateStr && normalizeSlot(b.timeSlot) === ns) ||
+          lockedSlots.some((l) => normalizeDate(l.date) === dateStr && normalizeSlot(l.timeSlot) === ns)
+        );
+      }).length;
       const openCount = isPast || isBlocked ? 0 : Math.max(0, timeSlotsList.length - bookedCount);
 
       days.push({

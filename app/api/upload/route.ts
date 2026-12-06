@@ -32,6 +32,70 @@ async function uploadToCloudinaryBuffer(
   return res.secure_url;
 }
 
+async function toCompactDataUri(
+  buffer: Buffer,
+  contentType: string
+): Promise<{ dataUri: string; contentType: string }> {
+  if (contentType.startsWith("image/") || buffer.length > 0) {
+    try {
+      const sharp = require("sharp");
+      const compact = await sharp(buffer)
+        .rotate()
+        .resize({ width: 1400, height: 1400, fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 80, effort: 4 })
+        .toBuffer();
+      return {
+        dataUri: `data:image/webp;base64,${compact.toString("base64")}`,
+        contentType: "image/webp",
+      };
+    } catch {
+      // Fall through to raw buffer data URI if non-image or sharp unavailable
+    }
+  }
+  return {
+    dataUri: `data:${contentType || "application/octet-stream"};base64,${buffer.toString("base64")}`,
+    contentType: contentType || "application/octet-stream",
+  };
+}
+
+async function storeFileWithFallback(params: {
+  buffer: Buffer;
+  contentType: string;
+  bucket: string;
+  storageKey: string;
+  cloudinaryFolder: string;
+  isPrivate?: boolean;
+}): Promise<{ url: string; storageKey: string }> {
+  try {
+    const publicUrl = await uploadObject({
+      bucket: params.bucket,
+      key: params.storageKey,
+      body: params.buffer,
+      contentType: params.contentType,
+    });
+    const url = params.isPrivate ? await getPrivateObjectUrl(params.storageKey, 3600) : publicUrl;
+    return { url, storageKey: params.storageKey };
+  } catch (s3Err) {
+    console.warn(`S3 upload failed (${params.storageKey}), trying Cloudinary / data URI fallback:`, s3Err);
+  }
+
+  if (isCloudinaryReady()) {
+    try {
+      const cloudUrl = await uploadToCloudinaryBuffer(
+        params.buffer,
+        params.contentType,
+        params.cloudinaryFolder
+      );
+      return { url: cloudUrl, storageKey: cloudUrl };
+    } catch (cloudErr) {
+      console.warn("Cloudinary fallback failed, using inline data URI:", cloudErr);
+    }
+  }
+
+  const { dataUri } = await toCompactDataUri(params.buffer, params.contentType);
+  return { url: dataUri, storageKey: dataUri };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
@@ -50,27 +114,16 @@ export async function POST(req: NextRequest) {
     const safeFilename = `${uniqueId}.${ext}`;
 
     if (partition === "private") {
-      let storageKey = `receipts/${safeFilename}`;
-      let signedUrl = "";
-
-      try {
-        await uploadObject({
-          bucket: PRIVATE_BUCKET,
-          key: storageKey,
-          body: buffer,
-          contentType: file.type || "image/png",
-        });
-        signedUrl = await getPrivateObjectUrl(storageKey, 3600);
-      } catch (s3Err) {
-        console.warn("Private S3 upload failed, falling back to Cloudinary / data URI:", s3Err);
-        if (isCloudinaryReady()) {
-          signedUrl = await uploadToCloudinaryBuffer(buffer, file.type || "image/png", "lamsparks/receipts");
-          storageKey = signedUrl;
-        } else {
-          signedUrl = `data:${file.type || "image/png"};base64,${buffer.toString("base64")}`;
-          storageKey = signedUrl;
-        }
-      }
+      const stored = await storeFileWithFallback({
+        buffer,
+        contentType: file.type || "image/png",
+        bucket: PRIVATE_BUCKET,
+        storageKey: `receipts/${safeFilename}`,
+        cloudinaryFolder: "lamsparks/receipts",
+        isPrivate: true,
+      });
+      const storageKey = stored.storageKey;
+      const signedUrl = stored.url;
 
       // Save asset record
       const [newAsset] = await db
@@ -162,26 +215,16 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    let storageKey = `portfolio/${finalSafeFilename}`;
-    let publicUrl = "";
-
-    try {
-      publicUrl = await uploadObject({
-        bucket: PUBLIC_BUCKET,
-        key: storageKey,
-        body: processedBuffer,
-        contentType: finalContentType,
-      });
-    } catch (s3Err) {
-      console.warn("Public S3 upload failed, falling back to Cloudinary / data URI:", s3Err);
-      if (isCloudinaryReady()) {
-        publicUrl = await uploadToCloudinaryBuffer(processedBuffer, finalContentType, "lamsparks/uploads");
-      } else {
-        // Serverless-safe inline WebP fallback when read-only FS blocks local disk writes
-        publicUrl = `data:${finalContentType};base64,${processedBuffer.toString("base64")}`;
-      }
-      storageKey = publicUrl;
-    }
+    const stored = await storeFileWithFallback({
+      buffer: processedBuffer,
+      contentType: finalContentType,
+      bucket: PUBLIC_BUCKET,
+      storageKey: `portfolio/${finalSafeFilename}`,
+      cloudinaryFolder: "lamsparks/uploads",
+      isPrivate: false,
+    });
+    const publicUrl = stored.url;
+    const storageKey = stored.storageKey;
 
     const [newAsset] = await db
       .insert(assets)

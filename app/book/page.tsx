@@ -724,11 +724,17 @@ function BookingWizard() {
       const dateStr = `${year}-${pad(month + 1)}-${pad(d)}`;
       const isPast = dateStr < todayStr;
       const isToday = dateStr === todayStr;
-      const isBlocked = blockedDays.includes(dateStr);
-      const bookedCount =
-        bookedSlots.filter((b) => b.date === dateStr).length +
-        lockedSlots.filter((l) => l.date === dateStr).length;
-      const openCount = isPast || isBlocked ? 0 : Math.max(0, TIME_SLOTS.length - bookedCount);
+      const isBlocked = blockedDays.some(
+        (b) => normalizeDate(typeof b === "string" ? b : (b as any).date) === dateStr
+      );
+      const occupiedOnDay = TIME_SLOTS.filter((slot) => {
+        const ns = normalizeSlot(slot.id);
+        return (
+          bookedSlots.some((b) => normalizeDate(b.date) === dateStr && normalizeSlot(b.timeSlot) === ns) ||
+          lockedSlots.some((l) => normalizeDate(l.date) === dateStr && normalizeSlot(l.timeSlot) === ns)
+        );
+      }).length;
+      const openCount = isPast || isBlocked ? 0 : Math.max(0, TIME_SLOTS.length - occupiedOnDay);
 
       days.push({
         dateStr,
@@ -2251,58 +2257,76 @@ function BookingWizard() {
                         ))}
                       </div>
 
-                      {/* Outfits & Colours Free-Text Description */}
-                      <div className="pt-3 border-t border-[#E5DECF]/60">
-                        <label className="block text-xs uppercase tracking-wider font-bold text-[#1A1410] mb-1.5">
-                          Outfits you plan to wear / colours
-                        </label>
-                        <input
-                          type="text"
-                          value={outfitsText}
-                          onChange={(e) => setOutfitsText(e.target.value)}
-                          placeholder="e.g., White shirts & denim, emerald traditional agbada, warm neutrals..."
-                          className="w-full px-4 py-2.5 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] text-xs sm:text-sm text-[#1A1410] focus:bg-white focus:outline-none focus:border-[#C9A96E]"
-                        />
-                      </div>
-
-                      {/* Mood Board / Inspiration Upload or Link (All Services + Bespoke) */}
-                      <div className="pt-3 border-t border-[#E5DECF]/60 space-y-2">
-                        <label className="block text-xs uppercase tracking-wider font-bold text-[#1A1410]">
-                          Mood Board / Inspiration <span className="text-[#6E6359] font-normal">(optional · photos you&apos;d like us to recreate)</span>
-                        </label>
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="url"
-                            value={moodBoardUrl}
-                            onChange={(e) => setMoodBoardUrl(e.target.value)}
-                            placeholder="Paste a Pinterest / Instagram / image link or upload a photo..."
-                            className="flex-1 px-4 py-2.5 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] text-xs sm:text-sm text-[#1A1410] focus:bg-white focus:outline-none focus:border-[#C9A96E]"
-                          />
-                          <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] hover:border-[#C9A96E] text-xs font-semibold text-[#1A1410] cursor-pointer shrink-0">
-                            <UploadCloud className="w-4 h-4 text-[#C9A96E]" />
-                            <span>{isUploadingMoodBoard ? "Uploading..." : "Upload Photo"}</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              disabled={isUploadingMoodBoard}
-                              onChange={handleMoodBoardUpload}
-                            />
+                      {/* Outfits & Mood Board Row (Side-by-side on desktop, file upload only) */}
+                      <div className="pt-4 border-t border-[#E5DECF]/60 grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                        <div className="md:col-span-7">
+                          <label className="block text-xs uppercase tracking-wider font-bold text-[#1A1410] mb-1.5">
+                            Outfits you plan to wear / colours
                           </label>
+                          <input
+                            type="text"
+                            value={outfitsText}
+                            onChange={(e) => setOutfitsText(e.target.value)}
+                            placeholder="e.g., White shirts & denim, emerald traditional agbada..."
+                            className="w-full h-[44px] px-4 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] text-xs sm:text-sm text-[#1A1410] focus:bg-white focus:outline-none focus:border-[#C9A96E]"
+                          />
                         </div>
-                        {moodBoardError && <p className="text-[11px] text-rose-700">{moodBoardError}</p>}
-                        {moodBoardUrl && /^(data:image\/|https?:\/\/.+\.(jpg|jpeg|png|webp)|\/uploads\/)/i.test(moodBoardUrl) && (
-                          <div className="flex items-center gap-3 pt-1">
-                            <img src={moodBoardUrl} alt="Mood board preview" className="w-12 h-12 rounded-lg object-cover border border-[#E5DECF]" />
-                            <button
-                              type="button"
-                              onClick={() => setMoodBoardUrl("")}
-                              className="text-[11px] text-[#6E6359] hover:text-rose-700 underline"
-                            >
-                              Remove inspiration photo
-                            </button>
-                          </div>
-                        )}
+
+                        <div className="md:col-span-5">
+                          <label className="block text-xs uppercase tracking-wider font-bold text-[#1A1410] mb-1.5">
+                            Mood Board Photo <span className="text-[#6E6359] font-normal">(optional)</span>
+                          </label>
+                          {!moodBoardUrl ? (
+                            <label className="w-full h-[44px] inline-flex items-center justify-center gap-2 px-4 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] hover:border-[#C9A96E] hover:bg-white text-xs font-semibold text-[#1A1410] cursor-pointer transition-colors">
+                              {isUploadingMoodBoard ? (
+                                <Loader2 className="w-4 h-4 animate-spin text-[#C9A96E]" />
+                              ) : (
+                                <UploadCloud className="w-4 h-4 text-[#C9A96E]" />
+                              )}
+                              <span>{isUploadingMoodBoard ? "Uploading photo..." : "Upload Inspiration Photo"}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                disabled={isUploadingMoodBoard}
+                                onChange={handleMoodBoardUpload}
+                              />
+                            </label>
+                          ) : (
+                            <div className="h-[44px] px-2.5 rounded-xl border border-[#C9A96E]/60 bg-[#F8F4EE] flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <img
+                                  src={moodBoardUrl}
+                                  alt="Mood board preview"
+                                  className="w-7 h-7 rounded-md object-cover border border-[#E5DECF] shrink-0"
+                                />
+                                <span className="text-xs font-medium text-[#1A1410] truncate">
+                                  Photo attached
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <label className="text-[11px] font-semibold text-[#C9A96E] hover:text-[#1A1410] cursor-pointer">
+                                  Change
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    disabled={isUploadingMoodBoard}
+                                    onChange={handleMoodBoardUpload}
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => setMoodBoardUrl("")}
+                                  className="text-[11px] font-semibold text-rose-700 hover:underline"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                          {moodBoardError && <p className="text-[11px] text-rose-700 mt-1">{moodBoardError}</p>}
+                        </div>
                       </div>
                     </div>
 
