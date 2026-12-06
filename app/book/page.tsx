@@ -1657,54 +1657,118 @@ function BookingWizard() {
                           </div>
 
                           {/* Self-Serve Action Bar */}
-                          <div className="pt-4 border-t border-[#E5DECF] space-y-2.5">
-                            <div className="grid grid-cols-2 gap-2">
-                              <button
-                                type="button"
-                                onClick={openRescheduleModal}
-                                className="p-2.5 rounded-xl border border-[#E5DECF] hover:border-[#1A1410] bg-[#F8F4EE] text-xs font-semibold text-[#1A1410] transition-colors text-center"
-                              >
-                                Move Time
-                              </button>
+                          {(() => {
+                            const isConfirmedOrDone =
+                              ["confirmed", "completed", "rescheduled"].includes(activeBooking.status) ||
+                              [
+                                "deposit_paid",
+                                "deposit_confirmed",
+                                "preparation",
+                                "confirmed",
+                                "shot",
+                                "editing",
+                                "client_review",
+                                "delivered",
+                                "closed",
+                              ].includes(activeBooking.stage || "");
+                            const isReceiptUnlocked =
+                              activeBooking.status === "completed" ||
+                              ["delivered", "closed"].includes(activeBooking.stage || "");
 
-                              <button
-                                type="button"
-                                onClick={() => copyToClipboard(typeof window !== "undefined" ? window.location.href : "", "Booking Link Copied")}
-                                className="p-2.5 rounded-xl border border-[#E5DECF] hover:border-[#1A1410] bg-[#F8F4EE] text-xs font-semibold text-[#1A1410] transition-colors text-center flex items-center justify-center gap-1.5"
-                              >
-                                <Share2 className="w-3.5 h-3.5 text-[#C9A96E]" />
-                                <span>Copy Link</span>
-                              </button>
-                            </div>
+                            return (
+                              <div className="pt-4 border-t border-[#E5DECF] space-y-2.5">
+                                {/* Invoice & Official Receipt Downloads */}
+                                {isConfirmedOrDone && (
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <a
+                                      href={`/api/booking/document?ref=${encodeURIComponent(activeBooking.referenceCode)}&type=invoice`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="p-2.5 rounded-xl bg-[#1A1410] hover:bg-[#332720] text-[#FDFBF8] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
+                                    >
+                                      <FileCheck2 className="w-3.5 h-3.5 text-[#C9A96E]" />
+                                      <span>Download Invoice</span>
+                                    </a>
 
-                            <div className="grid grid-cols-2 gap-2">
-                              <a
-                                href={getGoogleCalendarUrl(calendarEvent)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="p-2 rounded-xl border border-[#E5DECF]/70 hover:border-[#1A1410] text-[11px] font-medium text-[#6E6359] hover:text-[#1A1410] transition-colors text-center"
-                              >
-                                + Google Cal
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() => downloadIcsFile(calendarEvent)}
-                                className="p-2 rounded-xl border border-[#E5DECF]/70 hover:border-[#1A1410] text-[11px] font-medium text-[#6E6359] hover:text-[#1A1410] transition-colors text-center"
-                              >
-                                + Apple (.ics)
-                              </button>
-                            </div>
+                                    {isReceiptUnlocked ? (
+                                      <a
+                                        href={`/api/booking/document?ref=${encodeURIComponent(activeBooking.referenceCode)}&type=receipt`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="p-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
+                                      >
+                                        <FileCheck2 className="w-3.5 h-3.5" />
+                                        <span>Official Receipt</span>
+                                      </a>
+                                    ) : (
+                                      <div className="p-2.5 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] text-[11px] text-[#6E6359] flex items-center justify-center text-center">
+                                        Receipt unlocks after shoot
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
 
-                            <div className="pt-1 text-center">
-                              <button
-                                type="button"
-                                onClick={() => setIsCancelModalOpen(true)}
-                                className="text-[11px] text-rose-700 hover:text-rose-900 hover:underline transition-colors"
-                              >
-                                Cancel this booking
-                              </button>
-                            </div>
-                          </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {isConfirmedOrDone ? (
+                                    <div
+                                      className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 text-[11px] font-semibold text-emerald-900 text-center flex items-center justify-center gap-1"
+                                      title="Confirmed dates are locked. Contact the studio for rescheduling."
+                                    >
+                                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                      <span>Date Locked</span>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={openRescheduleModal}
+                                      className="p-2.5 rounded-xl border border-[#E5DECF] hover:border-[#1A1410] bg-[#F8F4EE] text-xs font-semibold text-[#1A1410] transition-colors text-center"
+                                    >
+                                      Move Time
+                                    </button>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => copyToClipboard(typeof window !== "undefined" ? window.location.href : "", "Booking Link Copied")}
+                                    className="p-2.5 rounded-xl border border-[#E5DECF] hover:border-[#1A1410] bg-[#F8F4EE] text-xs font-semibold text-[#1A1410] transition-colors text-center flex items-center justify-center gap-1.5"
+                                  >
+                                    <Share2 className="w-3.5 h-3.5 text-[#C9A96E]" />
+                                    <span>Copy Link</span>
+                                  </button>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2">
+                                  <a
+                                    href={getGoogleCalendarUrl(calendarEvent)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="p-2 rounded-xl border border-[#E5DECF]/70 hover:border-[#1A1410] text-[11px] font-medium text-[#6E6359] hover:text-[#1A1410] transition-colors text-center"
+                                  >
+                                    + Google Cal
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadIcsFile(calendarEvent)}
+                                    className="p-2 rounded-xl border border-[#E5DECF]/70 hover:border-[#1A1410] text-[11px] font-medium text-[#6E6359] hover:text-[#1A1410] transition-colors text-center"
+                                  >
+                                    + Apple (.ics)
+                                  </button>
+                                </div>
+
+                                {!isReceiptUnlocked && (
+                                  <div className="pt-1 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => setIsCancelModalOpen(true)}
+                                      className="text-[11px] text-rose-700 hover:text-rose-900 hover:underline transition-colors"
+                                    >
+                                      Cancel this booking
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>

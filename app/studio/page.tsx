@@ -565,7 +565,7 @@ export default function StudioOverviewPage() {
 
                     {item.stage === "deposit_reported" && (
                       <Link
-                        href="/studio/deposits"
+                        href={`/studio/deposits?ref=${encodeURIComponent(item.referenceCode)}`}
                         className="px-3 py-1.5 rounded-lg bg-[#111827] text-white text-xs font-body font-medium hover:bg-[#1f2937] transition-all inline-flex items-center gap-1.5"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" />
@@ -683,7 +683,7 @@ export default function StudioOverviewPage() {
                   </p>
                 </div>
                 <Link
-                  href="/studio/deposits"
+                  href={`/studio/deposits?ref=${encodeURIComponent(item.referenceCode)}`}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#111827] text-white text-xs font-body font-semibold hover:bg-[#1f2937] transition-all shrink-0"
                 >
                   <span>Verify &amp; Confirm</span>

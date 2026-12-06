@@ -813,16 +813,32 @@ export async function PATCH(req: NextRequest) {
       }
 
       const { start, end } = parseSlotToTimestampsWAT(newDate, newTimeSlot);
-      const isAlreadyProtected =
+      const isDateLocked =
         ["confirmed", "rescheduled", "completed", "shooting"].includes(booking_status) ||
-        ["reported", "confirmed", "recorded"].includes(payment_status) ||
-        ["deposit_reported", "deposit_paid", "preparation", "confirmed"].includes(enquiry_stage);
+        ["confirmed", "recorded"].includes(payment_status) ||
+        [
+          "deposit_paid",
+          "deposit_confirmed",
+          "preparation",
+          "confirmed",
+          "shot",
+          "editing",
+          "client_review",
+          "delivered",
+          "closed",
+        ].includes(enquiry_stage);
 
-      const nextBookingStatus = isAlreadyProtected
-        ? booking_status === "held"
-          ? "held"
-          : "rescheduled"
-        : "held";
+      if (isDateLocked) {
+        return NextResponse.json(
+          {
+            error:
+              "Your booking date is confirmed and locked. Please contact Osemene or the studio concierge to request a reschedule.",
+          },
+          { status: 403 }
+        );
+      }
+
+      const nextBookingStatus = "held";
 
       if (booking_id) {
         await sql.query(

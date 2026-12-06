@@ -60,9 +60,11 @@ interface BookingItem {
   session_type: string;
   purpose_text: string;
   agreed_price: number;
+  deposit_expected?: number;
   deposit_recorded: number;
   balance_due: number;
   bank_reference: string | null;
+  payment_status?: string | null;
   client: {
     id: string;
     name: string;
@@ -187,9 +189,13 @@ export function BookingsTracker() {
       const dateStr = `${year}-${pad2(month + 1)}-${pad2(d)}`;
       const isPast = dateStr < todayStr;
       const isBlocked = blockedDays.includes(dateStr);
-      const takenCount =
-        bookedSlots.filter((b) => b.date === dateStr).length +
-        lockedSlots.filter((l) => l.date === dateStr).length;
+      const takenCount = studioTimeSlots.filter((slot) => {
+        const ns = normalizeSlot(slot.id);
+        return (
+          bookedSlots.some((b) => normalizeDate(b.date) === dateStr && normalizeSlot(b.timeSlot) === ns) ||
+          lockedSlots.some((l) => normalizeDate(l.date) === dateStr && normalizeSlot(l.timeSlot) === ns)
+        );
+      }).length;
       const openCount = isPast || isBlocked ? 0 : Math.max(0, studioTimeSlots.length - takenCount);
       days.push({ dateStr, dayNum: d, isCurrentMonth: true, isPast, isBlocked, openCount });
     }
@@ -241,7 +247,7 @@ export function BookingsTracker() {
   async function loadBookings() {
     setIsLoading(true);
     try {
-      const res = await fetch("/api/admin/bookings");
+      const res = await fetch(`/api/admin/bookings?_t=${Date.now()}`, { cache: "no-store" });
       const data = await res.json();
       if (data.bookings) {
         setBookings(data.bookings);
@@ -491,29 +497,36 @@ export function BookingsTracker() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
           {filteredBookings.map((b) => {
             const startDate = new Date(b.shoot_start);
             const isToday =
               startDate.toDateString() === new Date().toDateString();
+            const isPaidConfirmed =
+              b.status === "confirmed" ||
+              b.status === "rescheduled" ||
+              b.status === "completed" ||
+              b.status === "shooting" ||
+              b.payment_status === "recorded" ||
+              b.payment_status === "confirmed";
 
             return (
               <div
                 key={b.id}
-                className={`bg-warm-white rounded-2xl border p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between space-y-4 ${
+                className={`bg-warm-white rounded-xl border p-3.5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-2.5 ${
                   isToday
                     ? "border-gold/80 ring-2 ring-gold/20 bg-amber-50/20"
                     : "border-line"
                 }`}
               >
                 {/* Header */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-bold bg-gold/15 text-gold px-2.5 py-0.5 rounded-full border border-gold/30">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-mono text-[10px] font-bold bg-gold/15 text-gold px-2 py-0.5 rounded-full border border-gold/30">
                       {b.reference_code}
                     </span>
                     <span
-                      className={`text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded-full ${
+                      className={`text-[9px] font-mono uppercase font-bold px-1.5 py-0.5 rounded-full ${
                         b.status === "confirmed"
                           ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
                           : b.status === "rescheduled"
@@ -521,102 +534,87 @@ export function BookingsTracker() {
                           : b.status === "completed"
                           ? "bg-blue-100 text-blue-800 border border-blue-200"
                           : b.status === "held"
-                          ? "bg-amber-100 text-amber-900 border border-amber-300 animate-pulse"
+                          ? "bg-amber-100 text-amber-900 border border-amber-300"
                           : b.status === "expired"
                           ? "bg-rose-50 text-rose-800 border border-rose-200"
                           : "bg-cream text-muted"
                       }`}
                     >
-                      {b.status === "held"
-                        ? "Held · 20h Hold"
-                        : b.status === "expired"
-                        ? "Hold Expired"
-                        : b.status}
+                      {b.status === "held" ? "20h Hold" : b.status === "expired" ? "Expired" : b.status}
                     </span>
                   </div>
 
                   <div>
-                    <h3 className="font-display text-xl text-deep font-semibold">
+                    <h3 className="font-display text-sm sm:text-base text-deep font-semibold leading-tight truncate">
                       {b.client.name}
                     </h3>
-                    <span className="text-xs font-body text-gold font-bold uppercase tracking-wider block">
-                      {b.session_type} Session
+                    <span className="text-[10px] font-body text-gold font-bold uppercase tracking-wider block truncate">
+                      {b.session_type}
                     </span>
-                    <p className="font-body text-xs text-brown/80 mt-1 line-clamp-1">
-                      {b.purpose_text}
-                    </p>
                   </div>
                 </div>
 
                 {/* Shoot Date & Logistics */}
-                <div className="p-3.5 bg-cream/60 rounded-xl border border-line/60 space-y-2 text-xs font-body">
-                  <div className="flex items-center gap-2 text-deep font-semibold">
-                    <Calendar className="w-3.5 h-3.5 text-gold" />
-                    <span>
+                <div className="p-2.5 bg-cream/60 rounded-lg border border-line/60 space-y-1 text-[11px] font-body">
+                  <div className="flex items-center gap-1.5 text-deep font-semibold truncate">
+                    <Calendar className="w-3 h-3 text-gold shrink-0" />
+                    <span className="truncate">
                       {startDate.toLocaleDateString("en-NG", {
                         timeZone: "Africa/Lagos",
-                        weekday: "short",
                         month: "short",
                         day: "numeric",
-                        year: "numeric",
-                      })}
-                    </span>
-                    <span className="text-muted font-mono font-normal">
+                      })}{" "}
                       · {startDate.toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit" })}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2 text-brown">
-                    <MapPin className="w-3.5 h-3.5 text-gold" />
-                    <span className="capitalize">
+                  <div className="flex items-center gap-1.5 text-brown truncate">
+                    <MapPin className="w-3 h-3 text-gold shrink-0" />
+                    <span className="truncate">
                       {b.location_type === "studio"
-                        ? "Abuja · Coordinated Shoot Space"
-                        : b.location_detail || "Outdoor / Client Residence"}
+                        ? "Abuja Studio"
+                        : b.location_detail || "Home / Custom"}
                     </span>
                   </div>
-
-                  {b.bank_reference && (
-                    <div className="text-[11px] text-muted pt-1 border-t border-line/40">
-                      Bank Ref: <strong className="text-deep font-mono">{b.bank_reference}</strong>
-                    </div>
-                  )}
                 </div>
 
                 {/* Financial Summary */}
-                <div className="flex items-center justify-between text-xs font-body pt-1">
+                <div className="flex items-center justify-between text-[11px] font-body">
                   <div>
-                    <span className="text-[10px] text-muted uppercase block">Deposit Paid</span>
-                    <span className="font-bold text-emerald-700">
-                      ₦{b.deposit_recorded.toLocaleString()}
+                    <span className="text-[9px] text-muted uppercase block">
+                      {isPaidConfirmed ? "Deposit Paid" : "Deposit Due"}
+                    </span>
+                    <span className={`font-bold ${isPaidConfirmed ? "text-emerald-700" : "text-amber-700"}`}>
+                      ₦{(b.deposit_recorded || b.deposit_expected || 0).toLocaleString()}
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] text-muted uppercase block">Balance Due (Shoot Day)</span>
+                    <span className="text-[9px] text-muted uppercase block">Balance</span>
                     <span className="font-bold text-deep">
                       ₦{b.balance_due.toLocaleString()}
                     </span>
                   </div>
                 </div>
 
-                {/* Action Controls */}
-                <div className="pt-3 border-t border-line flex items-center justify-between gap-1.5 flex-wrap">
-                  {/* Compact Action Row */}
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                {/* Compact Action Controls */}
+                <div className="pt-2 border-t border-line flex items-center justify-between gap-1 flex-wrap">
+                  <div className="flex items-center gap-1 flex-wrap">
                     <a
                       href={`https://wa.me/${b.client.whatsapp.replace(/\D/g, "")}?text=Hello%20${encodeURIComponent(b.client.name)}!%20Regarding%20your%20upcoming%20LamSparks%20shoot%20(${b.reference_code})`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-body font-semibold transition-all shrink-0"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-body font-semibold shrink-0"
+                      title="WhatsApp Client"
                     >
                       <MessageCircle className="w-3 h-3" />
-                      <span>WhatsApp</span>
+                      <span>WA</span>
                     </a>
 
                     <button
                       type="button"
                       onClick={() => setDetailBooking(b)}
-                      className="px-2.5 py-1.5 rounded-lg bg-gold/15 hover:bg-gold/30 text-gold-darker border border-gold/40 text-[11px] font-body font-semibold transition-all inline-flex items-center gap-1 shrink-0"
-                      title="View full booking details"
+                      className="px-2 py-1 rounded-md bg-gold/15 hover:bg-gold/30 text-gold-darker border border-gold/40 text-[10px] font-body font-semibold inline-flex items-center gap-1 shrink-0"
+                      title="Booking Details & Charges"
                     >
                       <Eye className="w-3 h-3" />
                       <span>Details</span>
@@ -626,59 +624,61 @@ export function BookingsTracker() {
                       href={`/api/booking/document?ref=${encodeURIComponent(b.reference_code)}&type=invoice`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-2.5 py-1.5 rounded-lg bg-cream hover:bg-warm-white border border-line text-deep text-[11px] font-body font-semibold transition-all inline-flex items-center gap-1 shrink-0"
+                      className="px-2 py-1 rounded-md bg-cream hover:bg-warm-white border border-line text-deep text-[10px] font-body font-semibold inline-flex items-center gap-1 shrink-0"
                       title="Open Printable Invoice"
                     >
                       <Printer className="w-3 h-3 text-gold" />
-                      <span>Invoice</span>
+                      <span>Inv</span>
                     </a>
 
                     <a
                       href={`/api/booking/document?ref=${encodeURIComponent(b.reference_code)}&type=receipt`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-2.5 py-1.5 rounded-lg bg-cream hover:bg-warm-white border border-line text-deep text-[11px] font-body font-semibold transition-all inline-flex items-center gap-1 shrink-0"
+                      className="px-2 py-1 rounded-md bg-cream hover:bg-warm-white border border-line text-deep text-[10px] font-body font-semibold inline-flex items-center gap-1 shrink-0"
                       title="Open Official Receipt"
                     >
                       <Printer className="w-3 h-3 text-emerald-700" />
-                      <span>Receipt</span>
+                      <span>Rct</span>
                     </a>
                   </div>
 
-                  <div className="flex items-center gap-1.5 justify-end">
-                    <button
-                      onClick={() => setSelectedBooking(b)}
-                      className="px-2.5 py-1.5 rounded-lg bg-cream hover:bg-warm-white border border-line text-[11px] font-body font-semibold text-deep transition-all shrink-0"
-                      title="Reschedule session"
-                    >
-                      Reschedule
-                    </button>
+                  <div className="flex items-center gap-1">
+                    {b.status !== "completed" && b.status !== "cancelled" && (
+                      <button
+                        onClick={() => setSelectedBooking(b)}
+                        className="px-2 py-1 rounded-md bg-cream hover:bg-warm-white border border-line text-[10px] font-body font-semibold text-deep shrink-0"
+                        title="Reschedule session"
+                      >
+                        Move
+                      </button>
+                    )}
 
                     {b.status === "held" && (
                       <button
                         onClick={() => handleUpdateStatus(b.id, "confirmed")}
-                        className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-warm-white text-[11px] font-body font-semibold transition-all shrink-0"
+                        className="px-2 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-warm-white text-[10px] font-body font-semibold shrink-0"
                       >
-                        Confirm Slot
+                        Confirm
                       </button>
                     )}
 
                     {b.status === "confirmed" && (
                       <button
                         onClick={() => handleUpdateStatus(b.id, "completed")}
-                        className="px-2.5 py-1.5 rounded-lg bg-deep hover:bg-gold hover:text-deep text-warm-white text-[11px] font-body font-semibold transition-all shrink-0"
+                        className="px-2 py-1 rounded-md bg-deep hover:bg-gold hover:text-deep text-warm-white text-[10px] font-body font-semibold shrink-0"
                       >
-                        Complete Shoot
+                        Done
                       </button>
                     )}
 
                     <button
                       type="button"
                       onClick={() => setBookingToDelete(b)}
-                      className="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 flex items-center justify-center transition-colors shrink-0"
+                      className="w-6 h-6 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 flex items-center justify-center shrink-0"
                       title={`Delete booking ${b.reference_code}`}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
                 </div>

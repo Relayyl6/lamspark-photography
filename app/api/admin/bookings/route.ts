@@ -197,6 +197,38 @@ export async function PUT(req: NextRequest) {
 
     if (shootStart && shootTimeChanged) {
       const targetIso = new Date(shootStart).toISOString();
+      const targetSlot = extractDateAndSlotWAT(targetIso);
+
+      // 1. Check studio_calendar_locks (blocked days & locked slots)
+      const lockRows = await sql.query(
+        `SELECT value FROM settings WHERE key = 'studio_calendar_locks' LIMIT 1`
+      ).catch(() => []);
+      if (lockRows[0]?.value) {
+        const locks = typeof lockRows[0].value === "string" ? JSON.parse(lockRows[0].value) : lockRows[0].value;
+        const blockedDays = Array.isArray(locks.blockedDays) ? locks.blockedDays : [];
+        const lockedSlots = Array.isArray(locks.lockedSlots) ? locks.lockedSlots : [];
+        const isDayBlocked = blockedDays.some(
+          (d: any) => (typeof d === "string" ? d : d.date) === targetSlot.date
+        );
+        if (isDayBlocked) {
+          return NextResponse.json(
+            { error: `Studio calendar is closed on ${targetSlot.date}. Pick an open date.` },
+            { status: 409 }
+          );
+        }
+        const norm = (s: string) => s.toUpperCase().replace(/[^0-9AMP]/g, "");
+        const matchedLock = lockedSlots.find(
+          (l: any) => l.date === targetSlot.date && norm(String(l.timeSlot || "")) === norm(targetSlot.timeSlot)
+        );
+        if (matchedLock) {
+          return NextResponse.json(
+            { error: `Slot ${targetSlot.timeSlot} on ${targetSlot.date} is locked${matchedLock.reason ? ` (${matchedLock.reason})` : ""}.` },
+            { status: 409 }
+          );
+        }
+      }
+
+      // 2. Check existing active booking overlap
       const conflictRows = await sql.query(
         `SELECT b.id, e.reference_code
          FROM booking b
