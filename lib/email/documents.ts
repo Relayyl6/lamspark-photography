@@ -140,8 +140,27 @@ export function buildCrispFinancialDocumentInner(
   });
 
   const totalAmount = Number(ctx.estimate.total) || 0;
-  const depositPaid = Number(ctx.payment.amountRecorded || ctx.estimate.depositAmount || 0);
-  const effectivePaid = isReceipt ? totalAmount || depositPaid : depositPaid;
+  const isDepositConfirmed =
+    ["confirmed", "recorded"].includes(String(ctx.payment.status || "")) ||
+    ["confirmed", "rescheduled", "completed", "shooting"].includes(String(ctx.bookingStatus || "")) ||
+    [
+      "deposit_paid",
+      "deposit_confirmed",
+      "preparation",
+      "confirmed",
+      "shot",
+      "editing",
+      "client_review",
+      "delivered",
+      "closed",
+    ].includes(String(ctx.stage || ""));
+  const isDepositUnderReview =
+    !isDepositConfirmed &&
+    (ctx.payment.status === "reported" || ctx.stage === "deposit_reported");
+
+  const expectedDeposit = Number(ctx.payment.amountRecorded || ctx.estimate.depositAmount || 0);
+  const depositPaid = isDepositConfirmed ? expectedDeposit : 0;
+  const effectivePaid = isReceipt ? totalAmount || expectedDeposit : depositPaid;
   const balanceDue = isReceipt ? 0 : Math.max(0, totalAmount - effectivePaid);
   const isPaidInFull = balanceDue <= 0 && totalAmount > 0;
 
@@ -149,8 +168,12 @@ export function buildCrispFinancialDocumentInner(
     ? "COMPLETED · PAID IN FULL"
     : isPaidInFull
     ? "PAID IN FULL"
-    : "DEPOSIT CONFIRMED";
-  const statusColor = isReceipt || isPaidInFull ? "#15803D" : "#B45309";
+    : isDepositConfirmed
+    ? "DEPOSIT CONFIRMED"
+    : isDepositUnderReview
+    ? "DEPOSIT UNDER REVIEW"
+    : "AWAITING DEPOSIT";
+  const statusColor = isReceipt || isPaidInFull || isDepositConfirmed ? "#15803D" : "#B45309";
 
   const docNo = isReceipt ? `RCT-${ctx.referenceCode}` : `INV-${ctx.referenceCode}`;
   const docTitle = isReceipt ? "OFFICIAL RECEIPT" : "INVOICE";
@@ -286,10 +309,19 @@ export function buildCrispFinancialDocumentInner(
         <td class="doc-total-label" align="right" style="padding:10px 8px 3px 8px;font-size:12.5px;color:#4B5563;">Total Investment:</td>
         <td align="right" width="130" style="padding:10px 8px 3px 8px;font-size:12.5px;font-weight:700;color:#111827;white-space:nowrap;">${totalAmount > 0 ? formatNaira(totalAmount) : "Custom Quote"}</td>
       </tr>
+      ${
+        isDepositConfirmed
+          ? `
       <tr>
         <td class="doc-total-label" align="right" style="padding:3px 8px;font-size:12.5px;color:#15803D;font-weight:600;">Deposit Paid (${ctx.estimate.depositPercent}%):</td>
         <td align="right" width="130" style="padding:3px 8px;font-size:12.5px;color:#15803D;font-weight:700;white-space:nowrap;">${formatNaira(effectivePaid)}</td>
-      </tr>
+      </tr>`
+          : `
+      <tr>
+        <td class="doc-total-label" align="right" style="padding:3px 8px;font-size:12.5px;color:#B45309;font-weight:600;">Deposit Due (${ctx.estimate.depositPercent}%):</td>
+        <td align="right" width="130" style="padding:3px 8px;font-size:12.5px;color:#B45309;font-weight:700;white-space:nowrap;">${formatNaira(expectedDeposit)}</td>
+      </tr>`
+      }
       <tr>
         <td class="doc-total-label" align="right" style="padding:6px 8px 10px 8px;font-size:14px;font-weight:800;color:#111111;">Balance Due on Shoot Day:</td>
         <td align="right" width="130" style="padding:6px 8px 10px 8px;font-size:14px;font-weight:800;color:#111111;white-space:nowrap;">${formatNaira(balanceDue)}</td>

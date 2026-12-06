@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
 import { syncLifecycleEmailsForEnquiry, ensureEmailLogTables } from "@/lib/email/lifecycle";
+import { expireStaleHeldBookings } from "@/lib/booking-hold";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -15,6 +16,7 @@ export async function GET() {
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
+    await expireStaleHeldBookings(sql).catch(() => {});
     await ensureEmailLogTables(sql).catch(() => {});
 
     const rawEnquiries = await sql.query(`

@@ -34,7 +34,7 @@ const SEED_SESSIONS = [
     slug: "maternity",
     title: "Maternity & Motherhood",
     tagline: "Celebrating the quiet strength and beauty of carrying new life.",
-    description: "Gentle, flattering lighting and intentional styling in our rented Abuja studio space. A calm space where expectant mothers feel thoroughly cared for.",
+    description: "Gentle, flattering lighting and intentional styling at our Abuja studio location. A calm space where expectant mothers feel thoroughly cared for.",
     fromPrice: 140000,
     heroImage: "/images/client/weddings_3.webp",
     depositPercent: 70,
@@ -70,7 +70,7 @@ const SEED_SESSIONS = [
     slug: "family",
     title: "Family Portraits",
     tagline: "Timeless generations together in genuine connection.",
-    description: "Portraits that celebrate how your family actually loves. We rent a studio space for your session (location confirmed after booking) or bring our setup to your Abuja home. We do not release our raw files.",
+    description: "Portraits that celebrate how your family actually loves. Exact Abuja studio location is shared upon booking confirmation, or we bring our setup to your Abuja home. We do not release our raw files.",
     fromPrice: 125000,
     heroImage: "/images/client/corporate_3.webp",
     depositPercent: 70,
@@ -78,9 +78,9 @@ const SEED_SESSIONS = [
     category: "studio",
     sortOrder: 4,
     packages: [
-      { id: "family-cluster-of-cool", name: "Cluster of Cool", price: 125000, sort: 1, deliveryDaysText: "7 to 10 business days", inclusions: ["4 edited softcopies", "1 outfit", "Studio session (rented Abuja space confirmed after booking)", "We do not release our raw files"] },
-      { id: "family-dynasty", name: "Dynasty", price: 250000, badge: "Popular Choice", sort: 2, deliveryDaysText: "7 to 10 business days", inclusions: ["8 edited softcopies", "2 outfits", "Studio session (rented Abuja space confirmed after booking)", "We do not release our raw files"] },
-      { id: "family-top-notch", name: "Top Notch", price: 430000, badge: "Heirloom", sort: 3, deliveryDaysText: "7 to 10 business days", inclusions: ["15 edited softcopies", "3 to 4 outfits", "18x24 frameless enlargement", "Studio session (rented Abuja space confirmed after booking)", "We do not release our raw files"] },
+      { id: "family-cluster-of-cool", name: "Cluster of Cool", price: 125000, sort: 1, deliveryDaysText: "7 to 10 business days", inclusions: ["4 edited softcopies", "1 outfit", "Studio session (Abuja location confirmed upon booking)", "We do not release our raw files"] },
+      { id: "family-dynasty", name: "Dynasty", price: 250000, badge: "Popular Choice", sort: 2, deliveryDaysText: "7 to 10 business days", inclusions: ["8 edited softcopies", "2 outfits", "Studio session (Abuja location confirmed upon booking)", "We do not release our raw files"] },
+      { id: "family-top-notch", name: "Top Notch", price: 430000, badge: "Heirloom", sort: 3, deliveryDaysText: "7 to 10 business days", inclusions: ["15 edited softcopies", "3 to 4 outfits", "18x24 frameless enlargement", "Studio session (Abuja location confirmed upon booking)", "We do not release our raw files"] },
     ],
   },
   {
@@ -273,6 +273,10 @@ const SEED_ADDONS = [
     contactEmail: existingCfg.contactEmail || "Lamsparksphotography@gmail.com",
     contactPhone: existingCfg.contactPhone || "08130847299",
     contactWhatsapp: existingCfg.contactWhatsapp || "+2348130847299",
+    studioLocationNote:
+      existingCfg.studioLocationNote && !/rent\s+(a\s+)?studio\s+space/i.test(existingCfg.studioLocationNote)
+        ? existingCfg.studioLocationNote
+        : "Exact Abuja studio location will be shared upon booking confirmation.",
     hoursDisplay: existingCfg.hoursDisplay || "Mon – Sat: 9:00 AM – 6:00 PM (WAT)",
     bookableSlots: [
       { id: "10:00", label: "10:00", period: "Morning", legacyAlias: "10:00 AM" },

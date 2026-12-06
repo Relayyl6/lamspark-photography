@@ -561,22 +561,20 @@ function BookingWizard() {
       outfitsText: outfitsText.trim() || undefined,
       moodBoardUrl: moodBoardUrl.trim() || undefined,
       privacyChoice,
+      locationType: familyLocationType,
+      homeZone: familyLocationType === "home" ? homeZone : undefined,
+      locationDetail:
+        familyLocationType === "home"
+          ? homeAddress.trim() ||
+            (homeZone === "outside" ? "Outside Abuja (Quoted on request)" : "Home Session (Abuja)")
+          : studioConfig.studioLocationNote,
       ...(sessionType === "family"
         ? {
             peopleCount,
             familyTier: familyTierInfo.tier,
             familyTierLabel: familyTierInfo.label,
-            locationType: familyLocationType,
-            homeZone: familyLocationType === "home" ? homeZone : undefined,
-            locationDetail:
-              familyLocationType === "home"
-                ? homeAddress.trim() || (homeZone === "outside" ? "Outside Abuja (Quoted on request)" : "Home Session (Abuja)")
-                : studioConfig.studioLocationNote,
           }
-        : {
-            locationType: "studio",
-            locationDetail: studioConfig.studioLocationNote,
-          }),
+        : {}),
       termsVersion: studioConfig.termsVersion,
       termsAgreedAt: termsAgreed ? new Date().toISOString() : undefined,
       termsAgreedLabel: `Agreed to ${studioConfig.depositPercent}% booking deposit and Terms v${studioConfig.termsVersion}`,
@@ -1991,7 +1989,7 @@ function BookingWizard() {
                               >
                                 <div className="font-semibold text-sm">Studio Session</div>
                                 <div className={`text-[11px] mt-0.5 ${familyLocationType === "studio" ? "text-white/80" : "text-[#6E6359]"}`}>
-                                  We rent a studio space for your session; location confirmed after booking.
+                                  {studioConfig.studioLocationNote || "Exact Abuja studio location will be shared upon booking confirmation."}
                                 </div>
                               </button>
 
@@ -2743,6 +2741,103 @@ function BookingWizard() {
                         Session Notes &amp; Wardrobe Ideas
                       </span>
 
+                      {/* Session Location Preference (Editable on Step 4 for all sessions) */}
+                      <div className="space-y-2.5">
+                        <span className="block text-xs uppercase tracking-wider font-bold text-[#1A1410]">
+                          Session Location
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label
+                            className={`flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-colors ${
+                              familyLocationType === "studio"
+                                ? "bg-[#FDFBF8] border-[#1A1410]"
+                                : "bg-[#F8F4EE]/70 border-[#E5DECF] hover:border-[#C9A96E]"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="step4Location"
+                              checked={familyLocationType === "studio"}
+                              onChange={() => setFamilyLocationType("studio")}
+                              className="mt-0.5 accent-[#1A1410]"
+                            />
+                            <span className="text-xs text-[#1A1410] leading-snug">
+                              <strong className="block">Studio Session</strong>
+                              <span className="text-[11px] text-[#6E6359]">
+                                {studioConfig.studioLocationNote || "Exact Abuja studio location confirmed upon booking."}
+                              </span>
+                            </span>
+                          </label>
+
+                          <label
+                            className={`flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-colors ${
+                              familyLocationType === "home"
+                                ? "bg-[#FDFBF8] border-[#1A1410]"
+                                : "bg-[#F8F4EE]/70 border-[#E5DECF] hover:border-[#C9A96E]"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="step4Location"
+                              checked={familyLocationType === "home"}
+                              onChange={() => setFamilyLocationType("home")}
+                              className="mt-0.5 accent-[#1A1410]"
+                            />
+                            <span className="text-xs text-[#1A1410] leading-snug">
+                              <strong className="block">
+                                Home / Custom Abuja Location
+                                {sessionType === "family" && homeZone === "abuja"
+                                  ? ` (+₦${studioConfig.family.homeAbujaLogisticsFee.toLocaleString()})`
+                                  : ""}
+                              </strong>
+                              <span className="text-[11px] text-[#6E6359]">
+                                {sessionType === "family"
+                                  ? "Mobile studio setup brought to your location."
+                                  : "Specify your Abuja address or outdoor spot below."}
+                              </span>
+                            </span>
+                          </label>
+                        </div>
+
+                        {familyLocationType === "home" && (
+                          <div className="space-y-2 pt-1">
+                            {sessionType === "family" && (
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setHomeZone("abuja")}
+                                  className={`px-3 py-1 rounded-full text-[11px] font-semibold border ${
+                                    homeZone === "abuja"
+                                      ? "bg-[#1A1410] text-white border-[#1A1410]"
+                                      : "bg-[#F8F4EE] text-[#1A1410] border-[#E5DECF]"
+                                  }`}
+                                >
+                                  Within Abuja (+₦{studioConfig.family.homeAbujaLogisticsFee.toLocaleString()})
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setHomeZone("outside")}
+                                  className={`px-3 py-1 rounded-full text-[11px] font-semibold border ${
+                                    homeZone === "outside"
+                                      ? "bg-[#1A1410] text-white border-[#1A1410]"
+                                      : "bg-[#F8F4EE] text-[#1A1410] border-[#E5DECF]"
+                                  }`}
+                                >
+                                  Outside Abuja ({studioConfig.family.homeOutsideAbujaLabel})
+                                </button>
+                              </div>
+                            )}
+                            <input
+                              type="text"
+                              value={homeAddress}
+                              onChange={(e) => setHomeAddress(e.target.value)}
+                              placeholder="Enter your Abuja area / home address or outdoor spot..."
+                              className="w-full px-4 py-2.5 rounded-xl border border-[#E5DECF] bg-[#F8F4EE] text-xs sm:text-sm text-[#1A1410] focus:bg-[#FDFBF8] focus:outline-none focus:border-[#C9A96E]"
+                            />
+                          </div>
+                        )}
+                      </div>
+
                       <div>
                         <label className="block text-xs uppercase tracking-wider font-bold text-[#1A1410] mb-1.5">
                           Shoot Details &amp; Special Requests
@@ -2902,8 +2997,11 @@ function BookingWizard() {
                         <div className="py-2 flex items-center justify-between gap-3">
                           <dt className="text-[#6E6359]">Location</dt>
                           <dd className="font-semibold text-[#1A1410] text-right max-w-[65%]">
-                            {sessionType === "family" && familyLocationType === "home"
-                              ? homeAddress.trim() || (homeZone === "outside" ? "Home (Outside Abuja — Quoted on request)" : "Home Session (Abuja)")
+                            {familyLocationType === "home"
+                              ? homeAddress.trim() ||
+                                (sessionType === "family" && homeZone === "outside"
+                                  ? "Home (Outside Abuja — Quoted on request)"
+                                  : "Home / Custom Location (Abuja)")
                               : studioConfig.studioLocationNote}
                           </dd>
                         </div>

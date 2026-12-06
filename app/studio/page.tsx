@@ -9,6 +9,7 @@ import {
   Clock,
   FileText,
   Receipt,
+  ShieldCheck,
   Trash2,
   X,
   Phone,
@@ -486,6 +487,10 @@ export default function StudioOverviewPage() {
                 item.bookingStatus === "cancelled" ||
                 item.bookingStatus === "expired" ||
                 ["closed", "lost"].includes(item.stage);
+              const isCompleted =
+                item.stage === "delivered" ||
+                item.stage === "closed" ||
+                item.bookingStatus === "completed";
               const isConfirmedOrDone =
                 ["deposit_paid", "preparation", "confirmed", "shot", "editing", "client_review", "delivered"].includes(
                   item.stage
@@ -561,9 +566,9 @@ export default function StudioOverviewPage() {
                     {item.stage === "deposit_reported" && (
                       <Link
                         href="/studio/deposits"
-                        className="px-3 py-1.5 rounded-lg bg-[#111827] text-white text-xs font-body font-medium hover:bg-[#1f2937] transition-all inline-flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-lg bg-[#111827] text-white text-xs font-body font-medium hover:bg-[#1f2937] transition-all inline-flex items-center gap-1.5"
                       >
-                        <Receipt className="w-3 h-3" />
+                        <ShieldCheck className="w-3.5 h-3.5" />
                         <span>Verify</span>
                       </Link>
                     )}
@@ -579,9 +584,9 @@ export default function StudioOverviewPage() {
                         }`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="px-3 py-1.5 rounded-lg bg-[#111827] text-white text-xs font-body font-medium hover:bg-[#1f2937] transition-all inline-flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-lg bg-[#111827] text-white text-xs font-body font-medium hover:bg-[#1f2937] transition-all inline-flex items-center gap-1.5"
                       >
-                        <Receipt className="w-3 h-3" />
+                        <FileText className="w-3.5 h-3.5" />
                         <span>
                           {item.stage === "delivered" || item.bookingStatus === "completed"
                             ? "Receipt"
@@ -590,7 +595,7 @@ export default function StudioOverviewPage() {
                       </a>
                     )}
 
-                    {!isCancelled && item.bookingId && (
+                    {!isCancelled && !isCompleted && item.bookingId && (
                       confirmCancelId === item.id ? (
                         <div className="inline-flex items-center gap-1">
                           <button
@@ -657,14 +662,19 @@ export default function StudioOverviewPage() {
                 className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-lg border border-amber-200 px-4 py-3"
               >
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
                     <p className="font-body text-sm font-semibold text-[#111827]">
                       {item.clientName} · {item.referenceCode}
                     </p>
+                    {item.depositAmount > 0 && (
+                      <span className="text-xs font-mono text-amber-800 font-bold">
+                        Deposit: ₦{item.depositAmount.toLocaleString()} ({item.depositPercent}%)
+                      </span>
+                    )}
                     {item.agreedPrice > 0 && (
-                      <span className="text-xs font-mono text-amber-700 font-bold">
-                        ₦{item.agreedPrice.toLocaleString()}
+                      <span className="text-[11px] font-mono text-gray-500">
+                        · Total ₦{item.agreedPrice.toLocaleString()}
                       </span>
                     )}
                   </div>

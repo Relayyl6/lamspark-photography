@@ -172,12 +172,14 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      const finalUrl = storageKey.startsWith("data:") ? `/api/assets/${newAsset.id}` : signedUrl;
+
       return NextResponse.json({
         success: true,
         assetId: newAsset.id,
         storageKey,
-        privateUrl: signedUrl,
-        url: signedUrl,
+        privateUrl: finalUrl,
+        url: finalUrl,
         aiCheck: combinedAiCheck,
         message: "Receipt uploaded and analyzed by AI successfully.",
       });
@@ -238,11 +240,13 @@ export async function POST(req: NextRequest) {
       })
       .returning();
 
+    const finalPublicUrl = storageKey.startsWith("data:") ? `/api/assets/${newAsset.id}` : publicUrl;
+
     return NextResponse.json({
       success: true,
       assetId: newAsset.id,
-      url: publicUrl,
-      storageKey: publicUrl,
+      url: finalPublicUrl,
+      storageKey: finalPublicUrl,
     });
   } catch (err: unknown) {
     console.error("Upload handler error:", err);

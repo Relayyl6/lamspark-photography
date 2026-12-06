@@ -16,6 +16,7 @@ const lifecycle = await import("../lib/email/lifecycle.ts");
 const studioCfg = await import("../lib/studio-config.ts");
 
 const sql = neon(process.env.DATABASE_URL);
+const { expireStaleHeldBookings } = await import("../lib/booking-hold.ts");
 
 async function createTempEnquiry(stage = "enquiry") {
   const uniquePhone = "+234899" + String(Math.floor(1000000 + Math.random() * 8999999));
@@ -315,6 +316,51 @@ async function runTests() {
         config: cfg,
       });
       assert.equal(overMax.manualQuoteRequired, true);
+      passed++;
+    }
+
+    // Test 10: Expired 20h unpaid held booking sends "hold_ended" email once, deletes booking/enquiry, & frees slot
+    {
+      const t = await createTempEnquiry("enquiry");
+      createdClients.push(t.clientId);
+      const testDate = "2027-06-15";
+      const startIso = `${testDate}T11:00:00.000Z`;
+      const endIso = `${testDate}T12:30:00.000Z`;
+      const bkRes = await sql.query(
+        `INSERT INTO booking (id, enquiry_id, shoot_start, shoot_end, location_type, location_detail, status, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, $2::timestamptz, $3::timestamptz, 'studio', 'Abuja Studio', 'held', NOW() - INTERVAL '21 hours', NOW() - INTERVAL '21 hours')
+         RETURNING id`,
+        [t.enquiryId, startIso, endIso]
+      );
+      const bookingId = bkRes[0].id;
+
+      const emailedEnquiryIds = [];
+      const res = await expireStaleHeldBookings(sql, {
+        dispatchFn: async (_sql, event, lookup) => {
+          assert.equal(event, "hold_ended");
+          emailedEnquiryIds.push(lookup.enquiryId);
+          return { ok: true };
+        },
+      });
+
+      assert.ok(res.expiredCount >= 1, "Test 10: at least 1 expired hold processed");
+      assert.ok(emailedEnquiryIds.includes(t.enquiryId), "Test 10: hold_ended email dispatched to client");
+
+      // Verify booking + enquiry deleted & slot back available
+      const remainingBooking = await sql.query(`SELECT id FROM booking WHERE id = $1`, [bookingId]);
+      assert.equal(remainingBooking.length, 0, "Test 10: expired held booking deleted from DB");
+      const remainingEnquiry = await sql.query(`SELECT id FROM enquiry WHERE id = $1`, [t.enquiryId]);
+      assert.equal(remainingEnquiry.length, 0, "Test 10: unpaid enquiry deleted from DB");
+
+      // Re-running does not send duplicate email
+      const secondRunEmails = [];
+      await expireStaleHeldBookings(sql, {
+        dispatchFn: async (_sql, _event, lookup) => {
+          if (lookup.enquiryId === t.enquiryId) secondRunEmails.push(lookup.enquiryId);
+          return { ok: true };
+        },
+      });
+      assert.equal(secondRunEmails.length, 0, "Test 10: second sweep does not resend hold_ended");
       passed++;
     }
 

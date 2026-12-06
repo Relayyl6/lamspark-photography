@@ -16,6 +16,7 @@ import {
   Image as ImageIcon,
   Users,
   Sparkles,
+  X,
 } from "lucide-react";
 import {
   computeAdditionalPeopleDayOf,
@@ -88,6 +89,7 @@ export function EnquiryFinanceAndChargesPanel({
   // Email log & resend state
   const [emailLogs, setEmailLogs] = useState(initialLogs);
   const [resendingType, setResendingType] = useState<string | null>(null);
+  const [moodLightboxOpen, setMoodLightboxOpen] = useState(false);
 
   useEffect(() => {
     fetch(`/api/config?_t=${Date.now()}`, { cache: "no-store" })
@@ -351,22 +353,80 @@ export function EnquiryFinanceAndChargesPanel({
             </span>
           </div>
           <div>
-            <span className="text-[10px] uppercase font-mono text-muted block">Mood Board / Inspiration</span>
+            <span className="text-[10px] uppercase font-mono text-muted block mb-1">Mood Board / Inspiration</span>
             {answers.moodBoardUrl ? (
-              <a
-                href={answers.moodBoardUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-gold font-semibold hover:underline inline-flex items-center gap-1"
-              >
-                <ImageIcon className="w-3 h-3" />
-                <span>Open Inspiration Link</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMoodLightboxOpen(true)}
+                  className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line bg-warm-white hover:border-gold text-xs font-semibold text-deep transition-colors"
+                >
+                  {(/^(https?:|\/api\/|data:image\/)/i).test(String(answers.moodBoardUrl)) ? (
+                    <img
+                      src={String(answers.moodBoardUrl)}
+                      alt="Client mood board"
+                      className="w-6 h-6 rounded object-cover border border-line"
+                    />
+                  ) : (
+                    <ImageIcon className="w-3.5 h-3.5 text-gold" />
+                  )}
+                  <span>View Inspiration Photo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const src = String(answers.moodBoardUrl);
+                    if (src.startsWith("data:")) {
+                      const match = src.match(/^data:([^;]+);base64,(.+)$/);
+                      if (match) {
+                        const bin = atob(match[2]);
+                        const bytes = new Uint8Array(bin.length);
+                        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: match[1] }));
+                        window.open(blobUrl, "_blank", "noopener,noreferrer");
+                        return;
+                      }
+                    }
+                    window.open(src, "_blank", "noopener,noreferrer");
+                  }}
+                  title="Open in new tab"
+                  className="p-1.5 rounded-lg border border-line bg-warm-white hover:border-gold text-muted hover:text-deep transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              </div>
             ) : (
               <span className="text-muted">None attached</span>
             )}
           </div>
+
+          {moodLightboxOpen && answers.moodBoardUrl && (
+            <div
+              onClick={() => setMoodLightboxOpen(false)}
+              className="fixed inset-0 z-[200] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="relative max-w-2xl w-full bg-warm-white rounded-2xl p-3 border border-line shadow-2xl space-y-2"
+              >
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-semibold text-deep">Client Mood Board Inspiration</span>
+                  <button
+                    type="button"
+                    onClick={() => setMoodLightboxOpen(false)}
+                    className="p-1 rounded-lg hover:bg-cream text-muted hover:text-deep"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <img
+                  src={String(answers.moodBoardUrl)}
+                  alt="Client Mood Board Full View"
+                  className="w-full max-h-[75vh] object-contain rounded-xl bg-black/5"
+                />
+              </div>
+            </div>
+          )}
           <div className="col-span-2">
             <span className="text-[10px] uppercase font-mono text-muted block">Terms Agreement Record</span>
             <span className="text-deep">
