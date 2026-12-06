@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
-const sql = neon(process.env.DATABASE_URL!);
+const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" } });
 
 export async function GET() {
   try {
@@ -19,11 +21,14 @@ export async function GET() {
     ) {
       const activeList = settingsRow[0].value.filter((t: any) => t && t.active !== false);
       if (activeList.length > 0) {
-        return NextResponse.json({
-          success: true,
-          source: "neon_settings",
-          testimonials: activeList,
-        });
+        return NextResponse.json(
+          {
+            success: true,
+            source: "neon_settings",
+            testimonials: activeList,
+          },
+          { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
+        );
       }
     }
 
@@ -45,11 +50,14 @@ export async function GET() {
       active: t.active,
     }));
 
-    return NextResponse.json({
-      success: true,
-      source: "neon_table",
-      testimonials: mapped,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        source: "neon_table",
+        testimonials: mapped,
+      },
+      { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
+    );
   } catch (err: any) {
     console.error("[testimonials GET]", err);
     return NextResponse.json({ error: err.message }, { status: 500 });

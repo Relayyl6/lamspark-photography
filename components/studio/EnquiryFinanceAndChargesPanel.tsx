@@ -132,11 +132,14 @@ export function EnquiryFinanceAndChargesPanel({
     config,
   });
 
-  const nonFamilyPicAddon = (config.addOns || []).find(
-    (a) =>
-      (a.sessionType === sessionType || a.kind === "per_image") &&
-      Number(a.price) > 0
-  );
+  const nonFamilyPicAddon =
+    (config.addOns || []).find(
+      (a) => a.kind === "per_image" && a.sessionType === sessionType && Number(a.price) > 0
+    ) ||
+    (config.addOns || []).find(
+      (a) => a.kind === "per_image" && a.sessionType === "all" && Number(a.price) > 0
+    ) ||
+    (config.addOns || []).find((a) => a.kind === "per_image" && Number(a.price) > 0);
   const extraPicRate =
     sessionType === "family"
       ? getFamilyExtraPictureRate(bookedPeopleCount, config)

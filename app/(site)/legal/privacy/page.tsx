@@ -3,6 +3,10 @@ import type { Metadata } from "next";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { buildPageMetadata } from "@/lib/metadata";
+import { getServerStudioConfig } from "@/lib/studio-config-server";
+
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 
 export const metadata: Metadata = buildPageMetadata({
   title: "Privacy Notice & NDPA Data Compliance",
@@ -11,7 +15,8 @@ export const metadata: Metadata = buildPageMetadata({
   path: "/legal/privacy",
 });
 
-export default function PrivacyPolicyPage() {
+export default async function PrivacyPolicyPage() {
+  const config = await getServerStudioConfig();
   return (
     <>
       <Nav />
@@ -32,7 +37,7 @@ export default function PrivacyPolicyPage() {
           <section className="space-y-2">
             <h2 className="font-display text-2xl text-deep font-medium">1. Introduction & Ownership</h2>
             <p>
-              LamSparks Photography (&ldquo;LamSparks&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;) is a bespoke portrait studio located in Abuja, Nigeria, founded by Osemene. We are committed to safeguarding your personal data in full compliance with the <strong>Nigeria Data Protection Act (NDPA) 2023</strong>.
+              LamSparks Photography (&ldquo;LamSparks&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;) is a bespoke portrait studio located in Abuja, Nigeria, founded by {config.ownerName || "Osemene"}. We are committed to safeguarding your personal data in full compliance with the <strong>Nigeria Data Protection Act (NDPA) 2023</strong>.
             </p>
           </section>
 
@@ -78,7 +83,11 @@ export default function PrivacyPolicyPage() {
           <section className="space-y-2">
             <h2 className="font-display text-2xl text-deep font-medium">5. Your Legal Rights</h2>
             <p>
-              Under the NDPA 2023, you have the right to request access to your stored records, request correction, or request deletion (subject to legal and tax retention periods for financial transactions). To exercise your rights, please contact Osemene at <strong>hello@lamsparks.com</strong>.
+              Under the NDPA 2023, you have the right to request access to your stored records, request correction, or request deletion (subject to legal and tax retention periods for financial transactions). To exercise your rights, please contact {config.ownerName || "Osemene"} at{" "}
+              <a href={`mailto:${config.contactEmail}`} className="font-bold text-deep underline underline-offset-2 hover:text-gold">
+                {config.contactEmail}
+              </a>
+              .
             </p>
           </section>
         </div>

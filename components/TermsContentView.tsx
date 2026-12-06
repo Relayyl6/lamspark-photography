@@ -52,11 +52,11 @@ export function TermsContentView({
   }, [isFamily, config.family.packages, servicePackages]);
 
   const nonFamilyExtraPicFee = useMemo(() => {
-    const match = (config.addOns || []).find(
-      (a) =>
-        (a.sessionType === selectedSlug || a.sessionType === "all" || a.kind === "per_image") &&
-        Number(a.price) > 0
-    );
+    const addOns = config.addOns || [];
+    const match =
+      addOns.find((a) => a.kind === "per_image" && a.sessionType === selectedSlug && Number(a.price) > 0) ||
+      addOns.find((a) => a.kind === "per_image" && a.sessionType === "all" && Number(a.price) > 0) ||
+      addOns.find((a) => a.kind === "per_image" && Number(a.price) > 0);
     return match ? Number(match.price) : null;
   }, [config.addOns, selectedSlug]);
 

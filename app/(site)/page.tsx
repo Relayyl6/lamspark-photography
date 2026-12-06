@@ -15,6 +15,8 @@ import type { EditorialTestimonial } from "@/lib/testimonials-data";
 import { neon } from "@neondatabase/serverless";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
 export const metadata: Metadata = buildPageMetadata({
   title: "LamSparks Photography | Bespoke Portrait & Event Photography in Abuja",
@@ -26,7 +28,7 @@ export const metadata: Metadata = buildPageMetadata({
   imageAlt: "LamSparks Photography · Bespoke Portrait & Event Photography in Abuja, Nigeria",
 });
 
-const sql = neon(process.env.DATABASE_URL!);
+const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" } });
 
 function parseSettingJson(val: any) {
   if (typeof val === "string" && (val.startsWith("{") || val.startsWith("["))) {

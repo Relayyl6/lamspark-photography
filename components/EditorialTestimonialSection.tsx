@@ -46,7 +46,11 @@ export function EditorialTestimonialSection({
 
   useEffect(() => {
     const checkHash = () => {
-      if (typeof window !== "undefined" && window.location.hash === "#leave-a-review") {
+      if (typeof window === "undefined") return;
+      const hash = window.location.hash.toLowerCase();
+      if (hash === "#leaveareview" || hash === "#leave-a-review") {
+        setRevSuccess(null);
+        setRevError(null);
         setShowReviewModal(true);
         sectionRef.current?.scrollIntoView({ behavior: "smooth" });
       }
@@ -90,20 +94,25 @@ export function EditorialTestimonialSection({
     }
   }
 
-  // Fetch live testimonials from Neon DB if not hydrated from SSR
+  // Fetch live testimonials from Neon DB (always sync no-store so newly published reviews appear immediately)
   useEffect(() => {
-    if (!hasInitialTestimonials) {
-      setLoading(true);
-      fetch("/api/testimonials")
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success && Array.isArray(data.testimonials) && data.testimonials.length > 0) {
-            setTestimonials(data.testimonials);
-          }
-        })
-        .catch(() => {})
-        .finally(() => setLoading(false));
-    }
+    let active = true;
+    if (!hasInitialTestimonials) setLoading(true);
+    fetch(`/api/testimonials?_t=${Date.now()}`, { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active) return;
+        if (data.success && Array.isArray(data.testimonials) && data.testimonials.length > 0) {
+          setTestimonials(data.testimonials.filter((t: any) => t?.active !== false));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [hasInitialTestimonials]);
 
   const current = testimonials[currentIndex] || null;
@@ -346,6 +355,9 @@ export function EditorialTestimonialSection({
                   setRevSuccess(null);
                   setRevError(null);
                   setShowReviewModal(true);
+                  if (typeof window !== "undefined") {
+                    window.history.replaceState(null, "", "/#leaveareview");
+                  }
                 }}
                 className="font-body text-xs font-semibold tracking-wider text-gold hover:text-deep underline underline-offset-4 transition-colors"
               >

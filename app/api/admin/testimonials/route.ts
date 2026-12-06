@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 
-const sql = neon(process.env.DATABASE_URL!);
+const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" } });
 
 export async function GET() {
   const admin = await requireAdmin();
@@ -56,18 +56,20 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: "Review not found" }, { status: 404 });
     }
 
-    // If approved, also append or update inside settings.site_testimonials so it renders live on Homepage Carousel
+    // Sync settings.site_testimonials on publish OR unpublish so homepage carousel always matches
     const row = updated[0];
+    const settingsRow = await sql
+      .query(`SELECT value FROM settings WHERE key = 'site_testimonials' LIMIT 1`)
+      .catch(() => []);
+    const existingList: any[] =
+      settingsRow.length > 0 && Array.isArray(settingsRow[0].value) ? settingsRow[0].value : [];
+    const itemId = `rev-${row.id}`;
+
     if (row.active) {
-      const settingsRow = await sql
-        .query(`SELECT value FROM settings WHERE key = 'site_testimonials' LIMIT 1`)
-        .catch(() => []);
-      const existingList: any[] =
-        settingsRow.length > 0 && Array.isArray(settingsRow[0].value) ? settingsRow[0].value : [];
-      const itemId = `rev-${row.id}`;
+      const existingIdx = existingList.findIndex((x) => x.id === itemId);
       const formattedEntry = {
         id: itemId,
-        index: String(existingList.findIndex((x) => x.id === itemId) >= 0 ? existingList.findIndex((x) => x.id === itemId) + 1 : existingList.length + 1).padStart(2, "0"),
+        index: String(existingIdx >= 0 ? existingIdx + 1 : existingList.length + 1).padStart(2, "0"),
         clientName: row.first_name,
         roleOrLocation: row.context || "Client Review · Abuja",
         headline: (headline && String(headline).trim()) || row.session_type || "Client Love Note",
@@ -75,12 +77,21 @@ export async function PUT(req: NextRequest) {
         avatarUrl: "/images/client/events_2.jpg",
         active: true,
       };
-      const idx = existingList.findIndex((x) => x.id === itemId);
       const nextList =
-        idx >= 0
-          ? existingList.map((x, i) => (i === idx ? { ...x, ...formattedEntry } : x))
+        existingIdx >= 0
+          ? existingList.map((x, i) => (i === existingIdx ? { ...x, ...formattedEntry } : x))
           : [...existingList, formattedEntry];
 
+      await sql.query(
+        `INSERT INTO settings (key, value, updated_at)
+         VALUES ('site_testimonials', $1::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [JSON.stringify(nextList)]
+      );
+    } else if (typeof active === "boolean" && active === false && existingList.length > 0) {
+      const nextList = existingList
+        .filter((x) => x.id !== itemId)
+        .map((x, idx) => ({ ...x, index: String(idx + 1).padStart(2, "0") }));
       await sql.query(
         `INSERT INTO settings (key, value, updated_at)
          VALUES ('site_testimonials', $1::jsonb, NOW())
