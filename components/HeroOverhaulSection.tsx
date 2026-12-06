@@ -2,8 +2,8 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowUpRight, Camera } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
 import { Nikon3DCamera } from "./Nikon3DCamera";
 
 interface WheelCard {
@@ -24,53 +24,22 @@ interface HeroOverhaulSectionProps {
   } | null;
 }
 
-const MOBILE_SESSION_META: Record<
-  string,
-  { title: string; price: string; slot: string; slug: string }
-> = {
-  weddings: {
-    title: "Weddings & Ceremonies",
-    price: "Bespoke Consultation",
-    slot: "2026/2027 Dates · Abuja & Nationwide",
-    slug: "wedding",
-  },
-  traditional: {
-    title: "Cultural Heritage & Nuptials",
-    price: "From ₦250,000",
-    slot: "Aso-Oke & Haute Couture · Abuja, Nigeria",
-    slug: "wedding",
-  },
-  events: {
-    title: "Milestone Events & Galas",
-    price: "From ₦120,000",
-    slot: "Weekend dates available · Discreet coverage",
-    slug: "event",
-  },
-  executive: {
-    title: "Executive & Official Portraits",
-    price: "From ₦85,000",
-    slot: "Mon, Wed & Fri · Abuja On-Location",
-    slug: "official-portrait",
-  },
-  lifestyle: {
-    title: "Toddler & Children Sessions",
-    price: "From ₦95,000",
-    slot: "Unhurried morning slots · Ages 1 to 10",
-    slug: "toddler",
-  },
-  legacy: {
-    title: "Family & Multi-Gen Portraits",
-    price: "From ₦160,000",
-    slot: "Generations together · Abuja Commissions",
-    slug: "family",
-  },
-  atelier: {
-    title: "Maternity & Motherhood",
-    price: "From ₦140,000",
-    slot: "Gentle afternoon lighting · Calm sanctuary",
-    slug: "maternity",
-  },
+const CARD_SESSION_SLUG: Record<string, string> = {
+  weddings: "wedding",
+  traditional: "wedding",
+  events: "event",
+  executive: "official-portrait",
+  lifestyle: "toddler",
+  legacy: "family",
+  atelier: "maternity",
 };
+
+function resolveSessionHref(card?: WheelCard | null): string {
+  if (!card) return "/sessions";
+  if (card.href && card.href.startsWith("/sessions/")) return card.href;
+  const slug = CARD_SESSION_SLUG[card.id];
+  return slug ? `/sessions/${slug}` : "/sessions";
+}
 
 const CARD_PLACEHOLDERS: Record<string, string> = {
   weddings: "data:image/webp;base64,UklGRnQAAABXRUJQVlA4IGgAAADQAwCdASoQABgAPzmGuVOvKSWisAgB4CcJZQAAXAIEvgA8hAcQy/AA/qNoFGaTYs1Rw9pXn6CzMcFoSJWR+akDoybj3wQeKsFgZvOkjTk+fT0a3tvOwz8cco2pH6yz7cybbRU71q2wAA==",
@@ -135,6 +104,7 @@ function FastCardImage({
 }
 
 export function HeroOverhaulSection({ initialCards = null, initialCopy = null }: HeroOverhaulSectionProps) {
+  const router = useRouter();
   const [viewportWidth, setViewportWidth] = useState(1440);
   const [wheelH, setWheelH] = useState(320);
   const [viewportHeight, setViewportHeight] = useState(900);
@@ -299,25 +269,41 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
 
   // Auto-advance to the next card every 5 seconds
   const autoPlayTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const wheelSnapTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const resetAutoPlay = useCallback(() => {
     if (autoPlayTimerRef.current) clearInterval(autoPlayTimerRef.current);
     autoPlayTimerRef.current = setInterval(() => {
       if (!draggingRef.current && count > 0) {
-        targetRef.current += angleStep;
+        const currentSnapped = Math.round(targetRef.current / angleStep) * angleStep;
+        targetRef.current = currentSnapped + angleStep;
       }
     }, 5000);
   }, [angleStep, count]);
+
+  const snapToNearestDetent = useCallback(
+    (projectedOffset = 0) => {
+      const snapped =
+        Math.round((targetRef.current + projectedOffset) / angleStep) * angleStep;
+      targetRef.current = snapped;
+      velocityRef.current = 0;
+    },
+    [angleStep]
+  );
 
   useEffect(() => {
     resetAutoPlay();
     return () => {
       if (autoPlayTimerRef.current) clearInterval(autoPlayTimerRef.current);
+      if (wheelSnapTimerRef.current) clearTimeout(wheelSnapTimerRef.current);
     };
   }, [resetAutoPlay]);
 
   const onPointerUp = () => {
     draggingRef.current = false;
+    // Project light swipe velocity and snap cleanly so one card is always dead center
+    const projected = velocityRef.current * 4.5;
+    snapToNearestDetent(projected);
     resetAutoPlay();
   };
 
@@ -325,22 +311,36 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
     const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     if (Math.abs(delta) > 3) {
       targetRef.current += delta * 0.08;
+      if (wheelSnapTimerRef.current) clearTimeout(wheelSnapTimerRef.current);
+      wheelSnapTimerRef.current = setTimeout(() => {
+        if (!draggingRef.current) {
+          snapToNearestDetent(0);
+        }
+      }, 130);
       resetAutoPlay();
     }
   };
 
+  const centerSlot = Math.floor(count / 2);
+
   // Center a specific card index
-  const selectCardIndex = useCallback((index: number) => {
-    const target = (index - 3) * angleStep;
-    const k = Math.round((angleRef.current - target) / totalRange);
-    targetRef.current = target + k * totalRange;
-    resetAutoPlay();
-  }, [angleStep, totalRange, resetAutoPlay]);
+  const selectCardIndex = useCallback(
+    (index: number) => {
+      const target = (index - centerSlot) * angleStep;
+      const k = Math.round((angleRef.current - target) / totalRange);
+      targetRef.current = target + k * totalRange;
+      velocityRef.current = 0;
+      resetAutoPlay();
+    },
+    [angleStep, centerSlot, totalRange, resetAutoPlay]
+  );
 
   // Calculate which card is currently closest to center
   const normalizedAngle = (((rotationAngle % totalRange) + totalRange) % totalRange);
   const rawIndex = Math.round(normalizedAngle / angleStep);
-  const activeIndex = (((3 + rawIndex) % count) + count) % count;
+  const activeIndex = (((centerSlot + rawIndex) % count) + count) % count;
+  const activeCard = cards[activeIndex] || null;
+  const activeSessionHref = resolveSessionHref(activeCard);
 
   return (
     <section
@@ -445,8 +445,7 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
             })
           ) : (
             cards.map((card, idx) => {
-            // Index 3 is COMMERCIAL (center card)
-            const cardOffset = idx - 3;
+            const cardOffset = idx - centerSlot;
             const cardAngle = cardOffset * angleStep;
 
             // Seamless infinite modulo wrapping around totalRange
@@ -478,7 +477,12 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
                 key={card.id}
                 onClick={(e) => {
                   e.stopPropagation();
-                  selectCardIndex(idx);
+                  if (movedRef.current) return;
+                  if (Math.abs(diff) < angleStep * 0.25) {
+                    router.push(resolveSessionHref(card));
+                  } else {
+                    selectCardIndex(idx);
+                  }
                 }}
                 className="absolute select-none pointer-events-auto"
                 style={{
@@ -535,45 +539,6 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
         </div>
       </div>
 
-      {/* Mobile-Only Active Spotlight (Fills Whitespace Below Image Carousel) */}
-      <div className="block sm:hidden w-full max-w-sm mx-auto px-3.5 my-1 shrink-0 z-30">
-        <AnimatePresence mode="wait">
-          {cards[activeIndex] && (
-            <motion.div
-              key={cards[activeIndex].id}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="bg-white/85 backdrop-blur-md rounded-2xl border border-[#E8E2D8] p-2.5 shadow-sm flex items-center justify-between gap-2.5"
-            >
-              <div className="min-w-0 flex-1 text-left">
-                <div className="flex items-center gap-1.5 mb-0.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                  <span className="text-[9px] uppercase tracking-[0.2em] text-[#D93829] font-bold truncate">
-                    {cards[activeIndex].category}
-                  </span>
-                  <span className="text-[9px] text-[#6E6359]/60">·</span>
-                  <span className="text-[9.5px] text-[#C9A96E] font-semibold truncate">
-                    {MOBILE_SESSION_META[cards[activeIndex].id]?.price || "Bespoke Atelier"}
-                  </span>
-                </div>
-                <h3 className="font-serif text-xs text-[#111111] font-semibold truncate leading-tight">
-                  {MOBILE_SESSION_META[cards[activeIndex].id]?.title || cards[activeIndex].label}
-                </h3>
-              </div>
-              <Link
-                href={`/book?session=${MOBILE_SESSION_META[cards[activeIndex].id]?.slug || "not-sure"}`}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#111111] hover:bg-[#D93829] text-white text-[9.5px] font-bold uppercase tracking-wider shrink-0 transition-colors shadow-sm"
-              >
-                <span>Book</span>
-                <ArrowUpRight className="w-2.5 h-2.5 stroke-[2.5]" />
-              </Link>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
       {/* --- 6. CURVED / ARCHED CATEGORY TRAJECTORY WITH RED DOTS --- */}
       <div className="relative max-w-5xl w-full mx-auto mt-1.5 sm:mt-3 text-center shrink-0 animate-fade-up delay-400">
         <div className="flex items-center justify-center gap-1 sm:gap-3 md:gap-5 text-[7.5px] sm:text-[11px] font-sans uppercase tracking-[0.16em] sm:tracking-[0.2em] text-[#6E6359] flex-wrap md:flex-nowrap px-2">
@@ -619,11 +584,12 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
             <ArrowRight className="w-3 sm:w-3.5 h-3 sm:h-3.5" />
           </Link>
           <Link
-            href="/book"
-            aria-label="Book a session"
+            href={activeSessionHref}
+            aria-label={`Explore ${activeCard?.label || "selected session"}`}
+            title={`Explore ${activeCard?.label || "selected session"}`}
             className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#C9A96E] hover:bg-[#b5955a] text-[#111111] w-[34px] h-[34px] sm:w-auto sm:h-auto sm:px-6 sm:py-2.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] sm:tracking-[0.2em] transition-all shadow-sm hover:shadow-md group"
           >
-            <span className="hidden sm:inline">BOOK</span>
+            <span className="hidden sm:inline">{activeCard?.category || "Explore"}</span>
             <ArrowUpRight className="w-4 h-4 sm:w-3.5 sm:h-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           </Link>
         </div>
