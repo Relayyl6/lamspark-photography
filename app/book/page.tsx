@@ -1968,41 +1968,49 @@ function BookingWizard() {
 
                   {/* Right Column: Package Cards Grid & Terms Card */}
                   <div className="lg:col-span-8 space-y-6">
-                    {/* FAMILY PORTRAITS ONLY: Group Size FIRST (before any package/price display) & Studio/Home Toggle */}
+                    {/* FAMILY PORTRAITS ONLY: Compact Group Size & Session Location */}
                     {sessionType === "family" && (
-                      <div className="p-5 sm:p-6 rounded-3xl bg-[#FDFBF8] border border-[#C9A96E]/60 shadow-sm space-y-5">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                          <div>
-                            <span className="text-[10px] uppercase tracking-[0.2em] font-mono text-[#C9A96E] font-bold block mb-1">
-                              Required First · Family Group Size
+                      <div className="p-3.5 sm:p-4 rounded-2xl bg-[#FDFBF8] border border-[#C9A96E]/60 shadow-xs space-y-3">
+                        <div className="flex items-center justify-between gap-2.5 flex-wrap sm:flex-nowrap">
+                          <div className="min-w-0">
+                            <span className="text-[9px] uppercase tracking-[0.18em] font-mono text-[#C9A96E] font-bold block">
+                              Step 1 · Group Size (incl. children &amp; babies)
                             </span>
-                            <h3 className="font-serif text-xl text-[#1A1410] font-medium">
-                              Number of people (including children and babies)
-                            </h3>
-                            <p className="text-xs text-[#6E6359] mt-0.5">
-                              Your group size selects the pricing tier below ({familyTierInfo.label}).
-                            </p>
+                            <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#1A1410] text-[#C9A96E] font-mono">
+                                {familyTierInfo.label}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setPeopleCount(16)}
+                                className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${
+                                  peopleCount > studioConfig.family.tierBMax
+                                    ? "bg-amber-900 text-white border-amber-900 font-bold"
+                                    : "bg-[#F8F4EE] text-[#6E6359] border-[#E5DECF] hover:border-[#C9A96E]"
+                                }`}
+                              >
+                                16+?
+                              </button>
+                            </div>
                           </div>
 
-                          <div className="flex items-center gap-2 shrink-0 bg-[#F8F4EE] p-1.5 rounded-2xl border border-[#E5DECF]">
+                          <div className="flex items-center gap-1.5 shrink-0 bg-[#F8F4EE] p-1 rounded-xl border border-[#E5DECF]">
                             <button
                               type="button"
                               onClick={() => setPeopleCount((p) => Math.max(2, p - 1))}
                               disabled={peopleCount <= 2}
-                              className="w-8 h-8 rounded-xl bg-white border border-[#E5DECF] hover:border-[#1A1410] text-[#1A1410] disabled:opacity-30 flex items-center justify-center font-bold text-base"
+                              className="w-7 h-7 rounded-lg bg-white border border-[#E5DECF] hover:border-[#1A1410] text-[#1A1410] disabled:opacity-30 flex items-center justify-center font-bold text-sm"
                               aria-label="Decrease number of people"
                             >
                               -
                             </button>
-                            <div className="px-3.5 py-1 text-center min-w-[96px]">
-                              <span className="font-mono font-bold text-sm text-[#1A1410] block">
-                                {peopleCount} {peopleCount === 1 ? "person" : "people"}
-                              </span>
-                            </div>
+                            <span className="font-mono font-bold text-xs sm:text-sm text-[#1A1410] px-2 min-w-[74px] text-center">
+                              {peopleCount} {peopleCount === 1 ? "person" : "people"}
+                            </span>
                             <button
                               type="button"
                               onClick={() => setPeopleCount((p) => Math.min(25, p + 1))}
-                              className="w-8 h-8 rounded-xl bg-white border border-[#E5DECF] hover:border-[#1A1410] text-[#1A1410] flex items-center justify-center font-bold text-base"
+                              className="w-7 h-7 rounded-lg bg-white border border-[#E5DECF] hover:border-[#1A1410] text-[#1A1410] flex items-center justify-center font-bold text-sm"
                               aria-label="Increase number of people"
                             >
                               +
@@ -2010,77 +2018,53 @@ function BookingWizard() {
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#1A1410] text-[#C9A96E] font-mono">
-                            {familyTierInfo.label}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setPeopleCount(16)}
-                            className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors ${
-                              peopleCount > studioConfig.family.tierBMax
-                                ? "bg-amber-900 text-white border-amber-900 font-bold"
-                                : "bg-[#F8F4EE] text-[#6E6359] border-[#E5DECF] hover:border-[#C9A96E]"
-                            }`}
-                          >
-                            16 or more people?
-                          </button>
-                        </div>
-
-                        <p className="text-[11.5px] text-[#6E6359] bg-[#F8F4EE] p-3 rounded-xl border border-[#E5DECF] leading-relaxed">
-                          If more people come on the day than you book, each extra person in the same tier is{" "}
-                          <strong className="text-[#1A1410]">
-                            ₦{studioConfig.family.additionalPersonSameTierFee.toLocaleString()}
-                          </strong>
-                          , paid on the day. If it moves you into the next tier, you pay the price difference for your package instead.
+                        <p className="text-[11px] text-[#6E6359] leading-snug">
+                          Extra people on the day: <strong className="text-[#1A1410]">₦{studioConfig.family.additionalPersonSameTierFee.toLocaleString()}</strong> each in the same tier, or the package tier difference.
                         </p>
 
-                        {/* Studio vs Home Session Toggle (Family only) */}
+                        {/* Studio vs Home Session Toggle (Compact 2-col row on mobile & desktop) */}
                         {peopleCount <= studioConfig.family.tierBMax && (
-                          <div className="pt-3 border-t border-[#E5DECF] space-y-3">
-                            <span className="text-xs font-bold uppercase tracking-wider text-[#1A1410] block">
-                              Session Location
-                            </span>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="pt-2.5 border-t border-[#E5DECF]/80 space-y-2">
+                            <div className="grid grid-cols-2 gap-2">
                               <button
                                 type="button"
                                 onClick={() => setFamilyLocationType("studio")}
-                                className={`p-3.5 rounded-2xl border text-left transition-all ${
+                                className={`px-3 py-2 rounded-xl border text-left transition-all ${
                                   familyLocationType === "studio"
-                                    ? "bg-[#1A1410] text-[#FDFBF8] border-[#1A1410] shadow-sm"
+                                    ? "bg-[#1A1410] text-[#FDFBF8] border-[#1A1410]"
                                     : "bg-[#F8F4EE] text-[#1A1410] border-[#E5DECF] hover:border-[#C9A96E]"
                                 }`}
                               >
-                                <div className="font-semibold text-sm">Studio Session</div>
-                                <div className={`text-[11px] mt-0.5 ${familyLocationType === "studio" ? "text-white/80" : "text-[#6E6359]"}`}>
-                                  {studioConfig.studioLocationNote || "Exact Abuja studio location will be shared upon booking confirmation."}
+                                <div className="font-semibold text-xs">Studio Session</div>
+                                <div className={`text-[10px] leading-tight mt-0.5 line-clamp-2 ${familyLocationType === "studio" ? "text-white/75" : "text-[#6E6359]"}`}>
+                                  {studioConfig.studioLocationNote || "Abuja location confirmed on booking."}
                                 </div>
                               </button>
 
                               <button
                                 type="button"
                                 onClick={() => setFamilyLocationType("home")}
-                                className={`p-3.5 rounded-2xl border text-left transition-all ${
+                                className={`px-3 py-2 rounded-xl border text-left transition-all ${
                                   familyLocationType === "home"
-                                    ? "bg-[#1A1410] text-[#FDFBF8] border-[#1A1410] shadow-sm"
+                                    ? "bg-[#1A1410] text-[#FDFBF8] border-[#1A1410]"
                                     : "bg-[#F8F4EE] text-[#1A1410] border-[#E5DECF] hover:border-[#C9A96E]"
                                 }`}
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-semibold text-sm">Home Session</span>
-                                  <span className="text-[11px] font-mono font-bold text-[#C9A96E]">
-                                    +₦{studioConfig.family.homeAbujaLogisticsFee.toLocaleString()} Abuja
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="font-semibold text-xs">Home Session</span>
+                                  <span className="text-[10px] font-mono font-bold text-[#C9A96E]">
+                                    +₦{studioConfig.family.homeAbujaLogisticsFee.toLocaleString()}
                                   </span>
                                 </div>
-                                <div className={`text-[11px] mt-0.5 ${familyLocationType === "home" ? "text-white/80" : "text-[#6E6359]"}`}>
-                                  Equipment setup at your home (+₦{studioConfig.family.homeAbujaLogisticsFee.toLocaleString()} within Abuja; outside Abuja quoted on request).
+                                <div className={`text-[10px] leading-tight mt-0.5 line-clamp-2 ${familyLocationType === "home" ? "text-white/75" : "text-[#6E6359]"}`}>
+                                  Abuja home setup (outside Abuja quoted).
                                 </div>
                               </button>
                             </div>
 
                             {familyLocationType === "home" && (
-                              <div className="p-3.5 rounded-2xl bg-[#F8F4EE] border border-[#E5DECF] space-y-3">
-                                <div className="flex flex-wrap gap-2">
+                              <div className="p-2.5 rounded-xl bg-[#F8F4EE] border border-[#E5DECF] space-y-2">
+                                <div className="flex flex-wrap gap-1.5">
                                   <button
                                     type="button"
                                     onClick={() => setHomeZone("abuja")}
