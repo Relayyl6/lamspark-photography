@@ -119,7 +119,7 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
       <Nav />
       <main className="flex-1 pb-24">
         {/* 1. Balanced Atmospheric Hero Banner with Portfolio Preselect CTA */}
-        <div className="relative w-full min-h-[290px] sm:min-h-[380px] lg:min-h-[420px] flex flex-col justify-center bg-deep text-warm-white pt-28 pb-12 sm:pt-32 sm:pb-16 px-4 sm:px-6 lg:px-8 overflow-hidden">
+        <div className="relative w-full min-h-[210px] sm:min-h-[380px] lg:min-h-[420px] flex flex-col justify-center bg-deep text-warm-white pt-24 pb-8 sm:pt-32 sm:pb-16 px-4 sm:px-6 lg:px-8 overflow-hidden">
           <div className="absolute inset-0 opacity-35">
             <img
               src={session.heroImage?.replace(/\.jpg$/, ".webp") || session.heroImage}
@@ -131,27 +131,27 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
           </div>
           <div className="absolute inset-0 bg-gradient-to-b from-deep/50 via-deep/35 to-deep/80 pointer-events-none" />
 
-          <div className="relative z-10 max-w-4xl mx-auto text-center space-y-5 reveal-down">
-            <span className="font-body text-xs uppercase tracking-[0.26em] text-gold font-semibold block">
+          <div className="relative z-10 max-w-4xl mx-auto text-center space-y-2.5 sm:space-y-5 reveal-down">
+            <span className="font-body text-[10px] sm:text-xs uppercase tracking-[0.22em] sm:tracking-[0.26em] text-gold font-semibold block">
               {session.category === "studio" ? "Abuja Studio Session" : session.category === "events" ? "Event Coverage" : "Editorial Portraiture"}
             </span>
-            <h1 className="font-display text-4xl sm:text-6xl lg:text-7xl font-normal leading-tight">
+            <h1 className="font-display text-3xl sm:text-6xl lg:text-7xl font-normal leading-tight">
               {session.title}
             </h1>
-            <p className="font-serif italic text-lg sm:text-2xl text-gold-light max-w-2xl mx-auto">
+            <p className="font-serif italic text-sm sm:text-2xl text-gold-light max-w-2xl mx-auto leading-snug">
               {session.tagline}
             </p>
-            <div className="pt-3 flex items-center justify-center gap-3 flex-wrap">
+            <div className="pt-1.5 sm:pt-3 flex items-center justify-center gap-2 sm:gap-3 flex-wrap">
               <Link
                 href={`/portfolio?event=${encodeURIComponent(portfolioEventSlug)}`}
-                className="inline-flex items-center gap-2 rounded-full bg-warm-white/15 hover:bg-gold hover:text-deep border border-warm-white/30 hover:border-gold backdrop-blur-md text-warm-white px-6 py-3 font-body text-xs uppercase tracking-[0.2em] font-semibold transition-all shadow-sm"
+                className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full bg-warm-white/15 hover:bg-gold hover:text-deep border border-warm-white/30 hover:border-gold backdrop-blur-md text-warm-white px-4 py-2 sm:px-6 sm:py-3 font-body text-[11px] sm:text-xs uppercase tracking-[0.15em] sm:tracking-[0.2em] font-semibold transition-all shadow-sm"
               >
                 <span>See Session Portfolio</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
               <Link
                 href={`/book?session=${session.slug}`}
-                className="inline-flex items-center gap-2 rounded-full bg-gold hover:bg-warm-white text-deep px-6 py-3 font-body text-xs uppercase tracking-[0.2em] font-semibold transition-all shadow-editorial"
+                className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full bg-gold hover:bg-warm-white text-deep px-4 py-2 sm:px-6 sm:py-3 font-body text-[11px] sm:text-xs uppercase tracking-[0.15em] sm:tracking-[0.2em] font-semibold transition-all shadow-editorial"
               >
                 <span>Book Now</span>
                 <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -160,75 +160,42 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
           </div>
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 sm:pt-12 lg:pt-14">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-12">
             {/* Left 2 Cols: Editorial Details */}
-            <div className="lg:col-span-2 space-y-16">
-              {/* 2. Who it is for */}
-              <section className="space-y-4 reveal-up">
-                <span className="font-body text-xs uppercase tracking-[0.2em] text-gold font-semibold block">
-                  The Experience
-                </span>
-                <h2 className="font-display text-3xl sm:text-4xl text-deep font-normal">
-                  Who This Session is Created For
-                </h2>
-                <p className="font-body text-base text-brown/90 leading-relaxed">
-                  {session.description}
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4">
-                  <div className="p-4 bg-warm-white rounded-lg border border-line">
-                    <span className="font-body text-xs font-semibold text-deep uppercase tracking-wider block mb-1">
-                      Unhurried Pacing
-                    </span>
-                    <p className="font-body text-xs text-muted">
-                      We never rush. Ample time for rest, outfit changes, feeding, or breaks.
-                    </p>
-                  </div>
-                  <div className="p-4 bg-warm-white rounded-lg border border-line">
-                    <span className="font-body text-xs font-semibold text-deep uppercase tracking-wider block mb-1">
-                      Studio &amp; Home Options
-                    </span>
-                    <p className="font-body text-xs text-muted">
-                      {session.slug === "family"
-                        ? `${studioConfig.studioLocationNote} Home sessions in Abuja are +₦${studioConfig.family.homeAbujaLogisticsFee.toLocaleString()}.`
-                        : studioConfig.studioLocationNote}
-                    </p>
-                  </div>
-                </div>
-              </section>
-
-              {/* 3. Packages & What is Included (from Seed, never retyped) */}
-              <section className="space-y-6">
+            <div className="lg:col-span-2 space-y-10 sm:space-y-14">
+              {/* 2. Packages & What is Included (from Seed, never retyped) */}
+              <section className="space-y-4 sm:space-y-6">
                 <div>
-                  <span className="font-body text-xs uppercase tracking-[0.2em] text-gold font-semibold block mb-1">
+                  <span className="font-body text-[10px] sm:text-xs uppercase tracking-[0.2em] text-gold font-semibold block mb-1">
                     Packages & Options
                   </span>
-                  <h2 className="font-display text-3xl sm:text-4xl text-deep font-normal">
+                  <h2 className="font-display text-2xl sm:text-4xl text-deep font-normal">
                     Available Collections
                   </h2>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6" data-stagger="true">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6" data-stagger="true">
                   {packages.map((pkg) => {
                     const famPkg = session.slug === "family" ? findFamilyPackage(pkg.id || pkg.name, studioConfig) : null;
                     return (
                     <div
                       key={pkg.id}
-                      className="reveal-up bg-warm-white pt-8 sm:pt-9 px-7 sm:px-8 pb-7 rounded-photo-mobile sm:rounded-photo border border-line shadow-editorial flex flex-col justify-between"
+                      className="reveal-up bg-warm-white p-5 sm:pt-9 sm:px-8 sm:pb-7 rounded-2xl sm:rounded-photo border border-line shadow-editorial flex flex-col justify-between"
                     >
                       <div>
-                        <div className="flex items-start justify-between gap-4 mb-2.5">
-                          <h3 className="font-display text-2xl sm:text-[1.65rem] text-deep font-medium leading-snug">
+                        <div className="flex items-start justify-between gap-3 sm:gap-4 mb-2 sm:mb-2.5">
+                          <h3 className="font-display text-xl sm:text-[1.65rem] text-deep font-medium leading-snug">
                             {pkg.name}
                           </h3>
                           {pkg.badge && (
-                            <span className="shrink-0 bg-gold/15 text-deep font-body text-[10px] uppercase tracking-wider font-semibold px-3 py-1 rounded-full border border-gold/30 mt-1 whitespace-nowrap">
+                            <span className="shrink-0 bg-gold/15 text-deep font-body text-[10px] uppercase tracking-wider font-semibold px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full border border-gold/30 mt-0.5 sm:mt-1 whitespace-nowrap">
                               {pkg.badge}
                             </span>
                           )}
                         </div>
                         {session.slug === "family" && famPkg ? (
-                          <div className="space-y-1 mb-5 text-xs font-body bg-cream/60 p-3 rounded-xl border border-line">
+                          <div className="space-y-1 mb-3.5 sm:mb-5 text-xs font-body bg-cream/60 p-2.5 sm:p-3 rounded-xl border border-line">
                             <div className="flex items-center justify-between">
                               <span className="text-muted">Family of {studioConfig.family.tierAMin} to {studioConfig.family.tierAMax}:</span>
                               <strong className="font-mono text-deep text-sm">₦{famPkg.priceTierA.toLocaleString()}</strong>
@@ -239,8 +206,8 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
                             </div>
                           </div>
                         ) : (
-                          <div className="flex items-baseline gap-2 mb-5">
-                            <p className="font-body text-lg font-semibold text-deep">
+                          <div className="flex items-baseline gap-2 mb-3.5 sm:mb-5">
+                            <p className="font-body text-base sm:text-lg font-semibold text-deep">
                               {pkg.price ? `₦${pkg.price.toLocaleString()}` : "Bespoke Quote"}
                             </p>
                             {(pkg as any).originalPrice && (
@@ -250,16 +217,16 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
                             )}
                           </div>
                         )}
-                        <ul className="space-y-2.5 font-body text-xs text-brown/90 mb-6">
+                        <ul className="space-y-2 sm:space-y-2.5 font-body text-xs text-brown/90 mb-4 sm:mb-6">
                           {(pkg.inclusions || []).map((inc: string, i: number) => (
-                            <li key={i} className="flex items-start gap-2.5">
-                              <Check className="w-4 h-4 text-gold shrink-0 mt-0.5" />
+                            <li key={i} className="flex items-start gap-2 sm:gap-2.5">
+                              <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-gold shrink-0 mt-0.5" />
                               <span>{inc}</span>
                             </li>
                           ))}
                         </ul>
                       </div>
-                      <div className="pt-4 border-t border-line/60 flex items-center justify-between">
+                      <div className="pt-3.5 sm:pt-4 border-t border-line/60 flex items-center justify-between">
                         <span className="font-body text-[11px] text-muted">
                           Turnaround: {pkg.deliveryDaysText}
                         </span>
@@ -291,42 +258,47 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
                 )}
               </section>
 
-              {/* 4. How the Session Works */}
-              <section className="space-y-6">
-                <span className="font-body text-xs uppercase tracking-[0.2em] text-gold font-semibold block mb-1">
-                  Step by Step
-                </span>
-                <h2 className="font-display text-3xl sm:text-4xl text-deep font-normal">
-                  How Your Session Unfolds
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4" data-stagger="true">
+              {/* 3. How the Session Works (Compact) */}
+              <section className="space-y-3 sm:space-y-4">
+                <div>
+                  <span className="font-body text-[10px] sm:text-xs uppercase tracking-[0.2em] text-gold font-semibold block mb-0.5">
+                    Step by Step
+                  </span>
+                  <h2 className="font-display text-xl sm:text-3xl text-deep font-normal">
+                    How Your Session Unfolds
+                  </h2>
+                </div>
+                <div
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-line/60 rounded-2xl border border-line overflow-hidden"
+                  data-stagger="true"
+                >
                   {[
                     {
-                      title: "1. Consultation & Date Selection",
-                      desc: "Submit your estimate request. We confirm date availability and coordinate your preferred Abuja location or shoot set.",
+                      title: "Consultation & Date",
+                      desc: "Submit your estimate request to lock availability and shoot location.",
                     },
                     {
-                      title: "2. Gentle Prep & Styling Guidance",
-                      desc: "We provide wardrobe recommendations, colour palettes, and tailored guidance for a relaxed experience.",
+                      title: "Prep & Styling",
+                      desc: "Receive wardrobe palettes and tailored styling notes before shoot day.",
                     },
                     {
-                      title: "3. Session Day in Abuja",
-                      desc: "Enjoy an unhurried, peaceful session tailored to your comfort with gentle guided direction.",
+                      title: "Session Day",
+                      desc: "Unhurried, guided portraiture in Abuja tailored to your comfort.",
                     },
                     {
-                      title: "4. Fine Art Retouching & Delivery",
-                      desc: `Your portraits undergo signature colour grading. Delivered via private soft-copy gallery within ${session.standardDeliveryDays}.`,
+                      title: "Retouching & Delivery",
+                      desc: `Colour-graded gallery delivered online within ${standardDelivery}.`,
                     },
                   ].map((step, idx) => (
-                    <div key={idx} className="reveal-up p-5 bg-warm-white rounded-lg border border-line flex items-start gap-4">
-                      <div className="w-8 h-8 rounded-full bg-gold/20 text-deep flex items-center justify-center font-display font-semibold shrink-0">
+                    <div key={idx} className="reveal-up bg-warm-white p-3.5 sm:p-4 flex items-start gap-2.5 sm:gap-3">
+                      <div className="w-6 h-6 rounded-full bg-gold/20 text-deep flex items-center justify-center font-display text-xs font-semibold shrink-0 mt-0.5">
                         {idx + 1}
                       </div>
-                      <div>
-                        <h4 className="font-display text-lg text-deep font-medium mb-1">
+                      <div className="min-w-0">
+                        <h4 className="font-display text-sm sm:text-base text-deep font-medium leading-snug">
                           {step.title}
                         </h4>
-                        <p className="font-body text-xs sm:text-sm text-brown/80">
+                        <p className="font-body text-[11px] sm:text-xs text-brown/75 leading-snug mt-0.5">
                           {step.desc}
                         </p>
                       </div>
@@ -338,7 +310,7 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
 
             {/* Right Col: Sticky Booking Card & Two-Step Pricing Info */}
             <div className="space-y-8">
-              <div className="sticky top-28 bg-warm-white p-7 sm:p-8 rounded-photo border border-line shadow-floating">
+              <div className="sticky top-28 bg-warm-white p-5 sm:p-8 rounded-2xl sm:rounded-photo border border-line shadow-floating">
                 <span className="font-body text-[10px] uppercase tracking-[0.24em] text-gold font-semibold block mb-2">
                   Investment Summary
                 </span>
@@ -405,18 +377,22 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
         </div>
 
         {/* 9. Mobile Sticky Bottom Bar (Total / CTA) */}
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-warm-white/95 backdrop-blur-md border-t border-line px-5 py-3.5 flex items-center justify-between shadow-floating">
+        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-warm-white/95 backdrop-blur-md border-t border-line px-4 py-2.5 sm:px-5 sm:py-3.5 flex items-center justify-between shadow-floating">
           <div>
             <span className="font-body text-[10px] uppercase tracking-wider text-muted block">
               Investment
             </span>
-            <span className="font-display text-lg font-semibold text-deep">
-              {session.fromPrice ? `from ₦${session.fromPrice.toLocaleString()}` : "Bespoke Quote"}
+            <span className="font-display text-base sm:text-lg font-semibold text-deep">
+              {session.promoPrice && session.promoPrice < (startingPrice || Infinity)
+                ? `from ₦${session.promoPrice.toLocaleString()}`
+                : startingPrice
+                ? `from ₦${startingPrice.toLocaleString()}`
+                : "Bespoke Quote"}
             </span>
           </div>
           <Link
             href={`/book?session=${session.slug}`}
-            className="inline-flex items-center gap-2 bg-deep text-warm-white font-body text-xs uppercase tracking-wider font-semibold px-5 py-2.5 rounded-full shadow-editorial"
+            className="inline-flex items-center gap-1.5 sm:gap-2 bg-deep text-warm-white font-body text-[11px] sm:text-xs uppercase tracking-wider font-semibold px-4 py-2 sm:px-5 sm:py-2.5 rounded-full shadow-editorial"
           >
             <span>Start Booking</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
