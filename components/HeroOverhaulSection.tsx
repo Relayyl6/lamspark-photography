@@ -36,7 +36,8 @@ const CARD_SESSION_SLUG: Record<string, string> = {
 
 function resolveSessionHref(card?: WheelCard | null): string {
   if (!card) return "/sessions";
-  if (card.href && card.href.startsWith("/sessions/")) return card.href;
+  const raw = (card.href || "").trim();
+  if (raw) return raw;
   const slug = CARD_SESSION_SLUG[card.id];
   return slug ? `/sessions/${slug}` : "/sessions";
 }
@@ -147,7 +148,7 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
     if (!cards || cards.length === 0) {
       setLoading(true);
     }
-    fetch("/api/content")
+    fetch("/api/content", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
         if (data.success && data.content) {
@@ -479,7 +480,12 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
                   e.stopPropagation();
                   if (movedRef.current) return;
                   if (Math.abs(diff) < angleStep * 0.25) {
-                    router.push(resolveSessionHref(card));
+                    const dest = resolveSessionHref(card);
+                    if (/^https?:\/\//i.test(dest)) {
+                      window.open(dest, "_blank", "noopener,noreferrer");
+                    } else {
+                      router.push(dest);
+                    }
                   } else {
                     selectCardIndex(idx);
                   }
@@ -523,6 +529,11 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
                     <h4 className="font-sans font-semibold text-[11px] sm:text-xs lg:text-sm text-[#FAF7F2] line-clamp-1 leading-snug">
                       {card.label}
                     </h4>
+                    {card.subtitle && (
+                      <p className="font-sans text-[9px] sm:text-[10px] text-[#FAF7F2]/80 line-clamp-1 leading-tight mt-0.5">
+                        {card.subtitle}
+                      </p>
+                    )}
                   </div>
 
                   {/* Center Focus Badge */}

@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { WhatsAppStatusStrip, type WhatsAppClientStatus } from "./WhatsAppStatusStrip";
 import { PolicyAndPricingConfigPanel } from "./PolicyAndPricingConfigPanel";
+import { HeroWheelEditor } from "./HeroWheelEditor";
 
 interface SettingsData {
   bankDetails: {
@@ -862,7 +863,10 @@ export function SettingsManager() {
         </div>
       </div>
 
-      {/* 6. FAMILY TIER PRICING, POLICY TOGGLES & TERMS CONFIG */}
+      {/* 6. HOMEPAGE 3D SCROLL WHEEL CARDS, TAGLINES & ROUTES */}
+      <HeroWheelEditor />
+
+      {/* 7. FAMILY TIER PRICING, POLICY TOGGLES & TERMS CONFIG */}
       <PolicyAndPricingConfigPanel />
     </div>
   );

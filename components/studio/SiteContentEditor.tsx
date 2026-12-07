@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { HeroWheelEditor } from "./HeroWheelEditor";
 import {
   FileText,
   Save,
@@ -220,7 +221,6 @@ export function SiteContentEditor() {
   const [testimonials, setTestimonials] = useState<any[]>([]);
   const [pendingReviews, setPendingReviews] = useState<any[]>([]);
   const [portfolioPhotos, setPortfolioPhotos] = useState<Array<{ id: string; src: string; caption?: string; category?: string }>>([]);
-  const [pickerCardIdx, setPickerCardIdx] = useState<number | null>(null);
   const [stories, setStories] = useState<any[]>([]);
   const [faqs, setFaqs] = useState<any[]>([]);
   const [stats, setStats] = useState<any[]>([]);
@@ -453,184 +453,11 @@ export function SiteContentEditor() {
 
           {/* TAB 2: Hero 3D Wheel Cards */}
           {activeSubTab === "wheel" && (
-            <div className="bg-warm-white p-5 sm:p-7 rounded-2xl border border-line shadow-sm space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-4">
-                <div>
-                  <h3 className="font-display text-xl text-deep font-semibold">
-                    Homepage 3D Cylindrical Wheel Cards ({wheelCards.length})
-                  </h3>
-                  <p className="text-xs text-muted font-body mt-0.5">
-                    Controls cards rotating in the 3D arch on the homepage hero.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const newCard = {
-                        id: `card-${Date.now()}`,
-                        category: "COLLECTION",
-                        label: "New Atelier Highlight",
-                        subtitle: "Unhurried session in Abuja",
-                        image: "/images/client/weddings_1.jpg",
-                        href: "/sessions",
-                      };
-                      setWheelCards([...wheelCards, newCard]);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cream border border-line text-xs font-body font-semibold text-deep hover:bg-gold/20"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Card</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => saveItem("hero_wheel_cards", wheelCards)}
-                    disabled={savingKeys["hero_wheel_cards"]}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-deep text-warm-white text-xs font-body font-semibold hover:bg-gold hover:text-deep"
-                  >
-                    {savingKeys["hero_wheel_cards"] ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : savedKeys["hero_wheel_cards"] ? (
-                      <Check className="w-3.5 h-3.5" />
-                    ) : (
-                      <Save className="w-3.5 h-3.5" />
-                    )}
-                    <span>{savedKeys["hero_wheel_cards"] ? "Saved to DB" : "Save All Cards"}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {wheelCards.map((card, idx) => (
-                  <div
-                    key={card.id || idx}
-                    className="p-4 rounded-xl border border-line bg-cream/30 space-y-3 relative group"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setWheelCards(wheelCards.filter((_, i) => i !== idx))}
-                      className="absolute top-3 right-3 text-red-500 hover:text-red-700 p-1 rounded-md hover:bg-red-50"
-                      title="Remove card"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={card.image}
-                        alt={card.label}
-                        className="w-16 h-20 object-cover rounded-lg border border-line shrink-0"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <input
-                          type="text"
-                          value={card.category}
-                          onChange={(e) => {
-                            const updated = [...wheelCards];
-                            updated[idx].category = e.target.value.toUpperCase();
-                            setWheelCards(updated);
-                          }}
-                          placeholder="CATEGORY"
-                          className="w-full text-[10px] font-bold text-gold uppercase tracking-wider bg-transparent border-b border-transparent focus:border-gold outline-none"
-                        />
-                        <input
-                          type="text"
-                          value={card.label}
-                          onChange={(e) => {
-                            const updated = [...wheelCards];
-                            updated[idx].label = e.target.value;
-                            setWheelCards(updated);
-                          }}
-                          placeholder="Card Title"
-                          className="w-full font-display text-sm font-semibold text-deep bg-transparent border-b border-transparent focus:border-gold outline-none mt-0.5"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5 text-xs font-body">
-                      <div>
-                        <label className="text-[10px] uppercase text-muted font-semibold block">Subtitle</label>
-                        <input
-                          type="text"
-                          value={card.subtitle}
-                          onChange={(e) => {
-                            const updated = [...wheelCards];
-                            updated[idx].subtitle = e.target.value;
-                            setWheelCards(updated);
-                          }}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-line bg-warm-white text-xs text-deep outline-none focus:border-gold"
-                        />
-                      </div>
-                      <ImageUploadField
-                        label="Card Photo (File or URL)"
-                        value={card.image}
-                        onChange={(newUrl) => {
-                          const updated = [...wheelCards];
-                          updated[idx].image = newUrl;
-                          setWheelCards(updated);
-                        }}
-                      />
-                      {portfolioPhotos.length > 0 && (
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() => setPickerCardIdx(pickerCardIdx === idx ? null : idx)}
-                            className="text-[11px] font-semibold text-gold hover:underline inline-flex items-center gap-1"
-                          >
-                            <ImageIcon className="w-3 h-3" />
-                            <span>
-                              {pickerCardIdx === idx ? "Hide Portfolio Photo Picker" : "Choose from Portfolio Photos"}
-                            </span>
-                          </button>
-                          {pickerCardIdx === idx && (
-                            <div className="mt-2 p-2 rounded-xl border border-line bg-warm-white max-h-44 overflow-y-auto grid grid-cols-4 gap-1.5">
-                              {portfolioPhotos.map((p) => {
-                                const alreadyUsed = wheelCards.some((c, cIdx) => cIdx !== idx && c.image === p.src);
-                                return (
-                                  <button
-                                    key={p.id}
-                                    type="button"
-                                    onClick={() => {
-                                      const updated = [...wheelCards];
-                                      updated[idx].image = p.src;
-                                      setWheelCards(updated);
-                                      setPickerCardIdx(null);
-                                    }}
-                                    className={`relative aspect-square rounded-lg overflow-hidden border ${
-                                      card.image === p.src
-                                        ? "border-gold ring-2 ring-gold"
-                                        : alreadyUsed
-                                        ? "border-amber-300 opacity-50"
-                                        : "border-line hover:border-gold"
-                                    }`}
-                                    title={alreadyUsed ? "Already used on another hero card" : p.caption || p.category}
-                                  >
-                                    <img src={p.src} alt={p.caption || ""} className="w-full h-full object-cover" />
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      <div>
-                        <label className="text-[10px] uppercase text-muted font-semibold block">Link Href</label>
-                        <input
-                          type="text"
-                          value={card.href}
-                          onChange={(e) => {
-                            const updated = [...wheelCards];
-                            updated[idx].href = e.target.value;
-                            setWheelCards(updated);
-                          }}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-line bg-warm-white text-xs font-mono text-deep outline-none focus:border-gold"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <HeroWheelEditor
+              initialCards={wheelCards}
+              initialPortfolioPhotos={portfolioPhotos}
+              onSaved={(updatedCards) => setWheelCards(updatedCards)}
+            />
           )}
 
           {/* TAB 3: Testimonials */}

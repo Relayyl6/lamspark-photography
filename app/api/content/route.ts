@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
-const sql = neon(process.env.DATABASE_URL!);
+const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" } });
 
 export async function GET(req: NextRequest) {
   try {
@@ -46,7 +48,10 @@ export async function GET(req: NextRequest) {
       content[row.key] = row.value;
     }
 
-    return NextResponse.json({ success: true, content });
+    return NextResponse.json(
+      { success: true, content },
+      { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
+    );
   } catch (err: any) {
     console.error("[public content GET]", err);
     return NextResponse.json({ error: err.message }, { status: 500 });
