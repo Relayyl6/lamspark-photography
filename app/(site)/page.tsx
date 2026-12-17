@@ -152,17 +152,18 @@ export default async function HomePage() {
   return (
     <>
       {/* High-Priority HTML Preload Scanner Links (Instantly Fetches Hero Cards Before React Hydration) */}
-      {heroCardsToPreload.map((c: any) => (
-        <link
-          key={`preload-${c.id || c.image}`}
-          rel="preload"
-          as="image"
-          href={c.image}
-          type="image/webp"
-          // @ts-ignore
-          fetchpriority="high"
-        />
-      ))}
+      {heroCardsToPreload
+        .filter((c: any) => Boolean(c?.image))
+        .map((c: any, idx: number) => (
+          <link
+            key={`preload-${c.id || idx}-${c.image}`}
+            rel="preload"
+            as="image"
+            href={c.image}
+            type="image/webp"
+            fetchPriority="high"
+          />
+        ))}
 
       {/* Editorial Navigation */}
       <Nav />

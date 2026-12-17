@@ -24,6 +24,20 @@ interface HeroOverhaulSectionProps {
   } | null;
 }
 
+function sanitizeWheelCards(raw: any): WheelCard[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((c): c is Record<string, any> => Boolean(c && typeof c === "object"))
+    .map((c, idx) => ({
+      id: String(c.id || `card-${idx}`),
+      category: String(c.category || "COLLECTION"),
+      label: String(c.label || ""),
+      subtitle: String(c.subtitle || ""),
+      image: String(c.image || "/images/client/hero/weddings_1_card.webp"),
+      href: String(c.href || "/sessions"),
+    }));
+}
+
 const CARD_SESSION_SLUG: Record<string, string> = {
   weddings: "wedding",
   traditional: "wedding",
@@ -111,8 +125,8 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
   const [viewportHeight, setViewportHeight] = useState(900);
   const [navH, setNavH] = useState(80);
   const [rotationAngle, setRotationAngle] = useState(0); // rendering only
-  const [cards, setCards] = useState<WheelCard[]>(initialCards || []);
-  const [loading, setLoading] = useState(!initialCards || initialCards.length === 0);
+  const [cards, setCards] = useState<WheelCard[]>(() => sanitizeWheelCards(initialCards));
+  const [loading, setLoading] = useState(() => sanitizeWheelCards(initialCards).length === 0);
   const [heroCopy, setHeroCopy] = useState(initialCopy || {
     kicker: "I CAPTURE · YOU REMEMBER",
     headline: "REAL MOMENTS. BEAUTIFUL MEMORIES",
@@ -152,8 +166,9 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
       .then((res) => res.json())
       .then((data) => {
         if (data.success && data.content) {
-          if (Array.isArray(data.content.hero_wheel_cards) && data.content.hero_wheel_cards.length > 0) {
-            setCards(data.content.hero_wheel_cards);
+          const validCards = sanitizeWheelCards(data.content.hero_wheel_cards);
+          if (validCards.length > 0) {
+            setCards(validCards);
           }
           setHeroCopy({
             kicker: data.content.hero_kicker || "I CAPTURE · YOU REMEMBER",
@@ -191,7 +206,7 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
+    if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(([entry]) => setWheelH(entry.contentRect.height));
     ro.observe(el);
     return () => ro.disconnect();
@@ -199,7 +214,7 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
 
   useEffect(() => {
     const nav = document.querySelector("header") as HTMLElement | null;
-    if (!nav) return;
+    if (!nav || typeof ResizeObserver === "undefined") return;
     const update = () => setNavH(nav.offsetHeight);
     update();
     const ro = new ResizeObserver(update);
@@ -253,7 +268,9 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
 
     if (!movedRef.current && Math.abs(dx) > 6) {
       movedRef.current = true;
-      e.currentTarget.setPointerCapture(e.pointerId);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
     }
     if (!movedRef.current) return;
 

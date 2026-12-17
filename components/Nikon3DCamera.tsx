@@ -40,16 +40,36 @@ export function Nikon3DCamera({ className = "" }: Nikon3DCameraProps) {
     const container = mountRef.current;
     if (!container) return;
 
-    let animId: number;
+    let animId = 0;
     let isDisposed = false;
+    let renderer: THREE.WebGLRenderer | null = null;
+    let intersectionObserver: IntersectionObserver | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    let dragTarget: HTMLElement | null = null;
+    let domEl: HTMLCanvasElement | null = null;
+
+    // Pre-check WebGL capability so browsers without hardware/GPU WebGL never throw an uncaught effect error
+    try {
+      const testCanvas = document.createElement("canvas");
+      const gl =
+        testCanvas.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ||
+        testCanvas.getContext("webgl", { failIfMajorPerformanceCaveat: false }) ||
+        testCanvas.getContext("experimental-webgl");
+      if (!gl) {
+        return;
+      }
+    } catch {
+      return;
+    }
 
     // --- Scene, Camera, Renderer ---
-    const width = container.clientWidth || 360;
-    const height = container.clientHeight || 360;
+    try {
+      const width = container.clientWidth || 360;
+      const height = container.clientHeight || 360;
 
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(36, width / height, 1, 2000);
-    camera.position.set(0, 8, 410);
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(36, width / height, 1, 2000);
+      camera.position.set(0, 8, 410);
 
     const EXPLODE_TRAVEL = {
       x: 20,
@@ -100,21 +120,27 @@ export function Nikon3DCamera({ className = "" }: Nikon3DCameraProps) {
       camera.updateProjectionMatrix();
 
       cameraGroup.userData.centerOffsetZ = (EXPLODE_TRAVEL.zFront - EXPLODE_TRAVEL.zBack) / 2;
-      renderer.setSize(w * scale, h * scale);
-      renderer.domElement.style.marginLeft = `${-((w * scale - w) / 2)}px`;
-      renderer.domElement.style.marginTop = `${-((h * scale - h) / 2)}px`;
+      renderer?.setSize(w * scale, h * scale);
+      if (renderer) {
+        renderer.domElement.style.marginLeft = `${-((w * scale - w) / 2)}px`;
+        renderer.domElement.style.marginTop = `${-((h * scale - h) / 2)}px`;
+      }
     };
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: true,
-      powerPreference: "high-performance",
-    });
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.35;
-    container.appendChild(renderer.domElement);
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: "high-performance",
+      });
+      renderer.setSize(width, height);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.35;
+      renderer.domElement.addEventListener("webglcontextlost", (e) => {
+        e.preventDefault();
+        isDisposed = true;
+      });
+      container.appendChild(renderer.domElement);
 
     // --- Studio Lighting ---
     const ambientLight = new THREE.AmbientLight(0xfff6ec, 1.5);
@@ -266,24 +292,28 @@ export function Nikon3DCamera({ className = "" }: Nikon3DCameraProps) {
     });
 
     // --- Performance Controller: Auto-pause when scrolled away or tab hidden ---
-    const intersectionObserver = new IntersectionObserver(
-      ([entry]) => {
-        isVisible.current = entry.isIntersecting;
-      },
-      { threshold: 0.05 }
-    );
-    intersectionObserver.observe(container);
+    if (typeof IntersectionObserver !== "undefined") {
+      intersectionObserver = new IntersectionObserver(
+        ([entry]) => {
+          isVisible.current = entry.isIntersecting;
+        },
+        { threshold: 0.05 }
+      );
+      intersectionObserver.observe(container);
+    }
 
     const handleVisibilityChange = () => {
       isVisible.current = !document.hidden;
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container || isDisposed) return;
-      fitCameraToModel();
-    });
-    resizeObserver.observe(container);
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(() => {
+        if (!container || isDisposed) return;
+        fitCameraToModel();
+      });
+      resizeObserver.observe(container);
+    }
 
     // --- Mouse Rotation Controls ---
     const onMouseDown = (e: MouseEvent) => {
@@ -304,10 +334,10 @@ export function Nikon3DCamera({ className = "" }: Nikon3DCameraProps) {
       isDragging.current = false;
     };
 
-    const domEl = renderer.domElement;
+    domEl = renderer.domElement;
     domEl.style.pointerEvents = "none";
 
-    const dragTarget = container.parentElement ?? container;
+    dragTarget = container.parentElement ?? container;
     dragTarget.addEventListener("mousedown", onMouseDown);
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
@@ -332,7 +362,7 @@ export function Nikon3DCamera({ className = "" }: Nikon3DCameraProps) {
     let time = 0;
     const animate = () => {
       animId = requestAnimationFrame(animate);
-      if (isDisposed) return;
+      if (isDisposed || !renderer) return;
 
       // Heavy efficiency: Completely pause WebGL computations and draw calls when offscreen
       if (!isVisible.current) return;
@@ -389,18 +419,18 @@ export function Nikon3DCamera({ className = "" }: Nikon3DCameraProps) {
     return () => {
       isDisposed = true;
       cancelAnimationFrame(animId);
-      intersectionObserver.disconnect();
-      resizeObserver.disconnect();
+      intersectionObserver?.disconnect();
+      resizeObserver?.disconnect();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
 
-      dragTarget.removeEventListener("mousedown", onMouseDown);
+      dragTarget?.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
 
-      if (container && domEl.parentNode === container) {
+      if (container && domEl && domEl.parentNode === container) {
         container.removeChild(domEl);
       }
-      renderer.dispose();
+      renderer?.dispose();
       bodyMaterial.dispose();
       slideMaterial.dispose();
       lensGoldMaterial.dispose();
@@ -419,6 +449,22 @@ export function Nikon3DCamera({ className = "" }: Nikon3DCameraProps) {
         if (mesh && mesh.geometry) mesh.geometry.dispose();
       });
     };
+    } catch (err) {
+      console.warn("[Falcon Camera] Fallback (3D WebGL unavailable):", err);
+      isDisposed = true;
+      if (animId) cancelAnimationFrame(animId);
+      intersectionObserver?.disconnect();
+      resizeObserver?.disconnect();
+      if (container && domEl && domEl.parentNode === container) {
+        try {
+          container.removeChild(domEl);
+        } catch {}
+      }
+      try {
+        renderer?.dispose();
+      } catch {}
+      return;
+    }
   }, [isDesktop]);
 
   if (!isDesktop) {

@@ -46,16 +46,38 @@ function normalizeDate(d: string): string {
   return (d || "").trim().slice(0, 10);
 }
 
+function getAbujaTodayStr(): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Lagos",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().split("T")[0];
+  }
+}
+
+function getAbujaInitialDates(): { monthAnchor: Date; tomorrowStr: string } {
+  const todayStr = getAbujaTodayStr();
+  const [y, m, d] = todayStr.split("-").map((v) => parseInt(v, 10));
+  const tomorrow = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + 1, 12, 0, 0));
+  const ty = tomorrow.getUTCFullYear();
+  const tm = tomorrow.getUTCMonth();
+  const td = tomorrow.getUTCDate();
+  return {
+    monthAnchor: new Date(Date.UTC(y, (m || 1) - 1, 1, 12, 0, 0)),
+    tomorrowStr: `${ty}-${pad(tm + 1)}-${pad(td)}`,
+  };
+}
+
 export function LiveCalendarSection() {
   const [categories, setCategories] = useState<CalendarCategoryConfig[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<CalendarCategoryConfig | null>(null);
   const [timeSlotsList, setTimeSlotsList] = useState<string[]>([]);
-  const [currentDate, setCurrentDate] = useState(() => new Date());
-  const [selectedDayStr, setSelectedDayStr] = useState<string>(() => {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    return `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
-  });
+  const [currentDate, setCurrentDate] = useState<Date>(() => getAbujaInitialDates().monthAnchor);
+  const [selectedDayStr, setSelectedDayStr] = useState<string>(() => getAbujaInitialDates().tomorrowStr);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
 
   // Live availability data from DB
@@ -64,7 +86,7 @@ export function LiveCalendarSection() {
   const [blockedDays, setBlockedDays] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const monthParam = `${currentDate.getFullYear()}-${pad(currentDate.getMonth() + 1)}`;
+  const monthParam = `${currentDate.getUTCFullYear()}-${pad(currentDate.getUTCMonth() + 1)}`;
 
   // Fetch live availability + DB-configured slots & categories directly from Neon
   const fetchAvailability = React.useCallback(() => {
@@ -117,24 +139,27 @@ export function LiveCalendarSection() {
 
   // Calendar Month Navigation
   const prevMonth = () => {
-    setCurrentDate((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
+    setCurrentDate((prev) => new Date(Date.UTC(prev.getUTCFullYear(), prev.getUTCMonth() - 1, 1, 12, 0, 0)));
   };
 
   const nextMonth = () => {
-    setCurrentDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1));
+    setCurrentDate((prev) => new Date(Date.UTC(prev.getUTCFullYear(), prev.getUTCMonth() + 1, 1, 12, 0, 0)));
   };
 
-  const monthHeader = currentDate.toLocaleDateString("en-US", {
-    month: "long",
-    year: "numeric",
-  }).toUpperCase();
+  const monthHeader = currentDate
+    .toLocaleDateString("en-US", {
+      month: "long",
+      year: "numeric",
+      timeZone: "Africa/Lagos",
+    })
+    .toUpperCase();
 
   // Days grid calculation
   const calendarDays = useMemo(() => {
-    const year = currentDate.getFullYear();
-    const month = currentDate.getMonth();
-    const firstDay = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const year = currentDate.getUTCFullYear();
+    const month = currentDate.getUTCMonth();
+    const firstDay = new Date(Date.UTC(year, month, 1, 12, 0, 0)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(year, month + 1, 0, 12, 0, 0)).getUTCDate();
 
     const days: {
       dateStr: string;
@@ -147,7 +172,7 @@ export function LiveCalendarSection() {
       openCount: number;
     }[] = [];
 
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = getAbujaTodayStr();
 
     // Padding for prev month days
     for (let i = 0; i < firstDay; i++) {
@@ -199,14 +224,17 @@ export function LiveCalendarSection() {
   const selectedDayObj = useMemo(() => {
     if (!selectedDayStr) return null;
     const [y, m, d] = selectedDayStr.split("-").map((v) => parseInt(v, 10));
-    const dateObj = new Date(y, m - 1, d);
+    const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
     return {
-      formatted: dateObj.toLocaleDateString("en-US", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-      }).toUpperCase(),
-      isPast: selectedDayStr < new Date().toISOString().split("T")[0],
+      formatted: dateObj
+        .toLocaleDateString("en-US", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          timeZone: "Africa/Lagos",
+        })
+        .toUpperCase(),
+      isPast: selectedDayStr < getAbujaTodayStr(),
       isBlocked: blockedDays.includes(selectedDayStr),
     };
   }, [selectedDayStr, blockedDays]);

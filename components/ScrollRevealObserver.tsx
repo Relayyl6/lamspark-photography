@@ -9,8 +9,13 @@ export function ScrollRevealObserver() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    // Signal that JS is active so reveal styles take effect safely
-    document.documentElement.classList.add("js-ready");
+    try {
+      // Signal that JS is active so reveal styles take effect safely
+      document.documentElement.classList.add("js-ready");
+
+      if (typeof IntersectionObserver === "undefined" || typeof MutationObserver === "undefined") {
+        return;
+      }
 
     const SELECTOR =
       ".reveal, .reveal-up, .reveal-down, .reveal-left, .reveal-right, .reveal-scale, .reveal-blur, [data-reveal]";
@@ -33,7 +38,7 @@ export function ScrollRevealObserver() {
       }
     );
 
-    function scanAndObserve() {
+    const scanAndObserve = () => {
       const elements = document.querySelectorAll(SELECTOR);
       const viewportH = window.innerHeight;
 
@@ -85,6 +90,9 @@ export function ScrollRevealObserver() {
       observer.disconnect();
       mutationObserver.disconnect();
     };
+    } catch {
+      return;
+    }
   }, [pathname]);
 
   return null;
