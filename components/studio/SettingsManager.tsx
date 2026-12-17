@@ -28,6 +28,7 @@ import {
 import { WhatsAppStatusStrip, type WhatsAppClientStatus } from "./WhatsAppStatusStrip";
 import { PolicyAndPricingConfigPanel } from "./PolicyAndPricingConfigPanel";
 import { HeroWheelEditor } from "./HeroWheelEditor";
+import { CuratedCollectionsEditor } from "./CuratedCollectionsEditor";
 
 interface SettingsData {
   bankDetails: {
@@ -866,7 +867,10 @@ export function SettingsManager() {
       {/* 6. HOMEPAGE 3D SCROLL WHEEL CARDS, TAGLINES & ROUTES */}
       <HeroWheelEditor />
 
-      {/* 7. FAMILY TIER PRICING, POLICY TOGGLES & TERMS CONFIG */}
+      {/* 7. CURATED COLLECTIONS SHOWCASE CRUD */}
+      <CuratedCollectionsEditor />
+
+      {/* 8. FAMILY TIER PRICING, POLICY TOGGLES & TERMS CONFIG */}
       <PolicyAndPricingConfigPanel />
     </div>
   );

@@ -409,25 +409,37 @@ const STOP_OPT_OUT_REGEX =
   /^(?:stop|unsubscribe)(?:\s+(?:all|messages|messaging|texts|sending(?:\s+me)?(?:\s+messages|\s+texts)?|please))*[.!]*$/i;
 
 const EXPLICIT_PHOTOGRAPHY_REGEX =
-  /\b(lamsparks|osemene|photoshoot|photo\s*shoot|photo\s*session|photography|photographer|portrait|portraits|maternity|newborn|toddler|family\s+(?:shoot|session|portrait)|wedding|weddings|traditional\s+marriage|bridal|pre[-\s]?wedding|event\s+coverage|headshot|headshots|editorial\s+shoot|birthday\s+shoot|motherhood\s+bundle|shoot\s+date|book\s+(?:a\s+)?(?:shoot|session)|booking\s+deposit|session\s+(?:rate|rates|price|package|packages)|retouch|retouching|edited\s+(?:gallery|pictures|photos)|outdoor\s+shoot|fidelity\s*bank|5601662438)\b/i;
+  /\b(lamsparks|osemene|photo\s?shoots?|photograph(?:y|ers?|ing)|portraits?|maternity\s+(?:shoot|session|photos?|pictures?)|newborn\s+(?:shoot|session|photos?|pictures?)|toddler\s+(?:shoot|session|photos?|pictures?)|family\s+(?:shoot|session|photos?|pictures?|portraits?)|wedding\s+(?:photography|photographer|coverage|shoot|packages?|photos?|pictures?)|traditional\s+wedding\s+(?:coverage|shoot|photography)|bridal\s+(?:shoot|photos?|coverage)|pre[-\s]?wedding|event\s+(?:photography|photographer|coverage)|head\s?shots?|editorial\s+shoot|birthday\s+(?:photo)?shoot|motherhood\s+bundle|shoot\s+date|book\s+(?:a\s+)?(?:photo\s?shoot|session)|booking\s+deposit|session\s+(?:rate|rates|price|package|packages)|retouch(?:ed|ing)?|edited\s+(?:gallery|pictures|photos)|outdoor\s+shoot|fidelity\s*bank|5601662438)\b|\[Bank Transfer Receipt/i;
+
+const ATTACHMENT_ONLY_REGEX =
+  /^\[(?:Voice\s*\/\s*Audio\s*Note|Video\s*Attachment|Image\s*Attachment|Image\s*Receipt\s*Attached|Media\s*\/\s*Photo\s*Attachment|Document\s*Attachment|Sticker|Location\s*Shared)\]$/i;
+
+const NON_STUDIO_SPAM_OR_VENDOR_REGEX =
+  /chat\.whatsapp\.com\/|\b(declutter|thrift|preloved|boxers?|condoms?|for\s+sale|waybill|dispatch\s+rider|delivery\s+rider|same\s+price|pay\s+it\s+no\s+mind|automated\s+repl(?:y|ies)|please\s+help\s+(?:me\s+)?repost|join\s+my\s+whatsapp|urgent\s+2k|send\s+me\s+(?:credit|momo)|credit\s+alert|debit\s+alert|avail\s*bal)\b/i;
 
 const NON_ACTIONABLE_REGEX =
-  /^(?:ok|okay|k|kk|oky|alright|alright\s+then|noted|cool|nice|fine|sure|yes|yeah|yep|no|nah|nope|tnks|tnx|thx|thanx|thanks|thank\s+you|thank\s+u|grateful|i\s+am\s+(?:so\s+)?grateful|noted\s+with\s+thanks|hi|hey|hello|heyy+|hii+|yo|sup|what'?s\s+up|how\s+far|good\s+(?:morning|afternoon|evening|night)|morning|afternoon|evening|amen|congrats|congratulations|wow|lol|lmao|haha+|explain\s+more|tell\s+me\s+more|now\*?|you'?re\s+welcome|no\s+worries|never\s+mind|ok\s+cool|okay\s+cool|alright\s+cool)[\s!.,👌👍🙏❤️🖤✨😊😂😍]*$/i;
+  /^(?:ok|okay|k|kk|oky|alright|alright\s+then|noted|cool|nice|fine|sure|yes|yeah|yep|no|nah|nope|tnks|tnx|thx|thanx|thanks|thank\s+you|thank\s+u|tnk\s+u|grateful|i\s+am\s+(?:so\s+)?grateful|noted\s+with\s+thanks|hi|hey|hello|heyy+|hii+|yo|sup|what'?s\s+up|how\s+far|good\s+(?:morning|afternoon|evening|night)|morning|afternoon|evening|amen|congrats|congratulations|wow|lol|lmao|haha+|hahaha+|explain\s+more|tell\s+me\s+more|now\*?|you'?re\s+welcome|no\s+worries|no\s+problem|ok\s+no\s+problem|never\s+mind|ok\s+cool|okay\s+cool|alright\s+cool|nothing|idk\s+yet|yh\s+you\s+can|hmmm+|yass+|abi|sorry)[\s!.,👌👍🙏❤️🖤✨😊😂😍]*$/iu;
 
 export function isStopOptOutMessage(text: string): boolean {
-  return STOP_OPT_OUT_REGEX.test(text.trim());
+  return STOP_OPT_OUT_REGEX.test(text.replace(/\s+/g, " ").trim());
 }
 
 export function isNonActionableOrCasualMessage(text: string): boolean {
-  const trimmed = text.trim();
-  if (!trimmed) return true;
-  if (isStopOptOutMessage(trimmed)) return false;
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) return true;
+  if (isStopOptOutMessage(normalized)) return false;
+  if (ATTACHMENT_ONLY_REGEX.test(normalized)) return true;
+  // Pure numeric strings (e.g. "6500") without booking/photography keywords are non-studio chat
+  if (/^\d{1,7}$/.test(normalized)) return true;
   // Emoji / punctuation only
-  if (!/[a-z0-9]/i.test(trimmed)) return true;
-  if (NON_ACTIONABLE_REGEX.test(trimmed)) return true;
-  const words = trimmed.split(/\s+/);
-  // Short ambiguous 1-2 word messages without explicit photography terms
-  if (words.length <= 2 && !EXPLICIT_PHOTOGRAPHY_REGEX.test(trimmed)) {
+  if (!/[a-z0-9]/i.test(normalized)) return true;
+  if (NON_ACTIONABLE_REGEX.test(normalized)) return true;
+  if (NON_STUDIO_SPAM_OR_VENDOR_REGEX.test(normalized) && !/\b(lamsparks|osemene)\b/i.test(normalized)) {
+    return true;
+  }
+  const words = normalized.split(/\s+/);
+  // Short ambiguous 1-3 word messages without explicit photography terms
+  if (words.length <= 3 && !EXPLICIT_PHOTOGRAPHY_REGEX.test(normalized)) {
     return true;
   }
   return false;
@@ -492,12 +504,11 @@ export function triageInboundMessage(messageText: string): TriageResult {
     };
   }
 
-  // 2. Deposit Submission & Payment Reporting (require deposit/transfer context, never random "alert")
+  // 2. Deposit Submission & Payment Reporting (require LamSparks / photography / Fidelity 5601662438 context)
   if (
-    /\b(fidelity|5601662438|deposit|proof\s+of\s+payment|payment\s+proof|bank\s+transfer)\b/i.test(trimmed) ||
-    (/\b(paid|transfer|transferred|receipt|screenshot)\b/i.test(trimmed) &&
-      (/\b(shoot|session|booking|deposit|portrait|wedding|maternity|toddler|family|newborn|event|lamsparks|osemene)\b/i.test(trimmed) ||
-        trimmed.includes("[Bank Transfer Receipt")))
+    /\b(?:5601662438|lamsparks\s+photography)\b|\[Bank Transfer Receipt/i.test(trimmed) ||
+    (/\b(fidelity|deposit|proof\s+of\s+payment|payment\s+proof|bank\s+transfer|paid|transfer|transferred|receipt)\b/i.test(trimmed) &&
+      EXPLICIT_PHOTOGRAPHY_REGEX.test(trimmed))
   ) {
     return {
       category: "business",
@@ -505,16 +516,15 @@ export function triageInboundMessage(messageText: string): TriageResult {
       label: "deposit_submission",
       confidence: 0.96,
       suggestedAction: "Check deposit queue to inspect payment screenshot against Fidelity Bank statement (5601662438).",
-      summary: "Client reporting bank transfer/deposit payment.",
+      summary: "Client reporting bank transfer/deposit payment for photography.",
       highlightAlert: "📸 Deposit / Payment Reported",
     };
   }
 
-  // 3. Price & Package Inquiries (paired with photography/session context or clear studio pricing wording)
+  // 3. Price & Package Inquiries (strictly requires explicit photography/studio context)
   if (
-    (/\b(how\s+much|price|pricing|cost|rates?|fees?|packages?|quote)\b/i.test(trimmed) &&
-      (/\b(shoot|photoshoot|photo|session|portrait|wedding|maternity|toddler|family|newborn|headshot|event|coverage|birthday|outfit|outfits|lamsparks|osemene)\b/i.test(trimmed) ||
-        /\bpackage\b/i.test(trimmed)))
+    /\b(how\s+much|price|pricing|cost|rates?|fees?|packages?|quote)\b/i.test(trimmed) &&
+    EXPLICIT_PHOTOGRAPHY_REGEX.test(trimmed)
   ) {
     return {
       category: "business",
@@ -527,14 +537,10 @@ export function triageInboundMessage(messageText: string): TriageResult {
     };
   }
 
-  // 4. Rescheduling & Date Changes
+  // 4. Rescheduling & Date Changes (strictly requires shoot/session/booking/LamSparks context)
   if (
-    lower.includes("reschedule") ||
-    lower.includes("postpone") ||
-    lower.includes("change date") ||
-    lower.includes("another day") ||
-    lower.includes("shift date") ||
-    lower.includes("different date")
+    /\b(reschedule|postpone|change\s+(?:my\s+|the\s+)?(?:shoot|session|booking)\s+date|another\s+day|different\s+date)\b/i.test(trimmed) &&
+    /\b(shoot|session|booking|portrait|maternity|newborn|toddler|family|wedding|lamsparks|osemene)\b/i.test(trimmed)
   ) {
     return {
       category: "business",
@@ -547,15 +553,10 @@ export function triageInboundMessage(messageText: string): TriageResult {
     };
   }
 
-  // 5. Complaints & Issues
+  // 5. Complaints & Issues (requires photo/session/gallery/delivery context)
   if (
-    lower.includes("unhappy") ||
-    lower.includes("delay") ||
-    lower.includes("issue") ||
-    lower.includes("wrong") ||
-    lower.includes("disappointed") ||
-    lower.includes("photos late") ||
-    lower.includes("still waiting")
+    /\b(unhappy|disappointed|delayed?|still\s+waiting)\b/i.test(trimmed) &&
+    /\b(photo|photos|pictures|gallery|shoot|session|retouch|editing|delivery|lamsparks|osemene)\b/i.test(trimmed)
   ) {
     return {
       category: "business",
@@ -563,17 +564,15 @@ export function triageInboundMessage(messageText: string): TriageResult {
       label: "complaint",
       confidence: 0.89,
       suggestedAction: "Route immediately to Osemene (Owner) for personal, prioritized response.",
-      summary: "Client expressing concern or delay issue.",
+      summary: "Client expressing concern regarding shoot or photo delivery.",
       highlightAlert: "⚠️ Client Feedback / Attention Needed",
     };
   }
 
-  // 6. Referrals
+  // 6. Referrals (strictly photography buyer referrals)
   if (
-    lower.includes("referred") ||
-    lower.includes("recommended") ||
-    lower.includes("told me about you") ||
-    lower.includes("friend gave me your number")
+    /\b(referred|recommended|told\s+me\s+about\s+you|gave\s+me\s+your\s+number)\b/i.test(trimmed) &&
+    (/\b(shoot|session|photo|portrait|wedding|maternity|family|newborn|lamsparks|osemene|book)\b/i.test(trimmed))
   ) {
     return {
       category: "business",
@@ -581,54 +580,20 @@ export function triageInboundMessage(messageText: string): TriageResult {
       label: "referral",
       confidence: 0.87,
       suggestedAction: "Note referral source and warmly welcome to LamSparks.",
-      summary: "Client referred by existing client or collaborator.",
+      summary: "Client referred for a photography session.",
       highlightAlert: "🤝 Client Referral",
     };
   }
 
-  // 7. Explicit Photography Studio & Booking Intent
-  const studioKeywords = [
-    "portrait",
-    "portraits",
-    "maternity",
-    "editorial",
-    "wedding",
-    "photoshoot",
-    "shoot",
-    "pictures",
-    "photo session",
-    "family session",
-    "newborn",
-    "baby shoot",
-    "birthday shoot",
-    "studio",
-    "outfit",
-    "outfits",
-    "makeup",
-    "backdrop",
-    "booking",
-    "book",
-    "availability",
-    "slot",
-    "slots",
-    "gallery",
-    "retouch",
-    "retouching",
-    "osemene",
-    "abuja",
-    "session",
-    "deliverables",
-  ];
-
-  const hasStudioIntent = studioKeywords.some((kw) => lower.includes(kw));
-  if (hasStudioIntent) {
+  // 7. Explicit Photography Studio & Booking Intent (Word-bounded only; zero loose substring matching)
+  if (EXPLICIT_PHOTOGRAPHY_REGEX.test(trimmed)) {
     return {
       category: "business",
       isBusiness: true,
       label: "session_inquiry",
-      confidence: 0.85,
+      confidence: 0.88,
       suggestedAction: "Review session specifics and guide through personal booking journey.",
-      summary: "Photography session enquiry.",
+      summary: "Explicit photography session enquiry.",
       highlightAlert: "📸 Studio Inquiry",
     };
   }
@@ -738,16 +703,20 @@ export async function classifyInboundMessageWithMultiAI(
           .join("\n")}\n`
       : "";
 
-  const prompt = `You are a STRICT privacy-first message classifier for Osemene (founder of LamSparks Photography in Abuja, Nigeria).
-CRITICAL CONTEXT: Osemene connects her everyday personal WhatsApp number. Most incoming chats are from personal friends, family, random acquaintances, or unrelated online vendors/declutter businesses — NOT photography clients.
+  const prompt = `You are a STRICT privacy-first firewall classifier for Osemene (founder of LamSparks Photography in Abuja, Nigeria).
+CRITICAL CONTEXT: Osemene connects her personal WhatsApp & Instagram accounts. Over 90% of incoming messages are PERSONAL friends, family, clothing/declutter/food/dispatch vendors, group reposts, voice notes, or social chatter — NOT photography clients. Any mistake leaks private chats into her studio CRM!
 ${historyBlock}
-Classify this newly received WhatsApp/Instagram message:
+Classify this newly received message:
 "${cleanText}"
 
 STRICT RULES (FAIL CLOSED TOWARD "personal"):
-- Mark "category": "business" and "isBusiness": true ONLY IF the message (or immediate prior booking thread) EXPLICITLY discusses photography, photoshoots, portraits, weddings, event coverage, session packages/pricing, booking/rescheduling a shoot date, photo editing/delivery, or paying a photoshoot deposit.
-- Mark "category": "personal" and "isBusiness": false for ANYTHING unrelated or ambiguous: polite acknowledgments ("Thanks", "Ok", "Alright", "I am so grateful"), shopping/decluttering/errand chats, location banter ("Am in Benin"), meta-testing talk ("testing it", "not Maitama", "no studio space"), casual conversation, or greetings without explicit photoshoot intent. NEVER guess a short or vague message is a client inquiry.
-- Mark "category": "automated" and "isBusiness": false for OTPs, bank/security codes, system notifications, or STOP opt-outs.
+- Mark "category": "business" and "isBusiness": true ONLY IF the sender is clearly contacting LamSparks Photography as a photography client/lead (or continuing an active photography shoot booking): asking about photoshoots, portraits, maternity/newborn/toddler/family/wedding/event photography coverage, photography packages/rates, booking/rescheduling a photoshoot date, edited photo delivery, or sending a shoot deposit transfer.
+- Mark "category": "personal" and "isBusiness": false for EVERYTHING ELSE:
+  * Shopping / vendor / declutter / thrift / merchandise / delivery chats (e.g. "For Condom Boxers", "6500", "Same price", "Am in Benin", "Sorry it's an automated reply. Pay it no mind")
+  * Friend / family conversations, slang, voice notes, stickers, videos without photo-booking captions, WhatsApp group invites / repost requests ("Please help me repost")
+  * Acknowledgments, greetings, vague or short replies ("Okay Cool", "Nothing", "Yass", "Ok no problem", "I am so grateful", "Explain more", "Alright")
+  * Test messages ("Still testing", "Not Maitama")
+- Mark "category": "automated" and "isBusiness": false for OTPs, bank/security alerts, system codes, or STOP opt-outs.
 
 Determine:
 1. category: "business" | "personal" | "automated"
@@ -837,7 +806,7 @@ Respond ONLY in strict JSON:
       ? "automated"
       : businessVotes > personalVotes &&
         businessVotes > automatedVotes &&
-        (votes.length === 1 ? businessAvgConf >= 0.85 : businessVotes >= 2)
+        (votes.length === 1 ? businessAvgConf >= 0.9 : businessVotes >= 2 && businessAvgConf >= 0.85)
       ? "business"
       : "personal";
 

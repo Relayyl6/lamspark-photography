@@ -5,85 +5,20 @@ import Link from "next/link";
 import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { SessionTypeMeta } from "@/lib/types";
-
-export interface CollectionPhotoCard {
-  id: string;
-  badge: string;
-  categoryGroup: "studio" | "maternity" | "wedding" | "event" | "official";
-  imageUrl: string;
-  href: string;
-}
+import {
+  type CuratedCollectionCard,
+  type CuratedCollectionsMeta,
+  type CuratedGalleryPhotoInput,
+  deriveDefaultCuratedCards,
+  normalizeCuratedCards,
+  normalizeCuratedMeta,
+} from "@/lib/curated-collections";
 
 interface CuratedCollectionsSectionProps {
   sessions: SessionTypeMeta[];
-  galleryPhotos?: Array<{
-    id: string;
-    src: string;
-    alt: string;
-    caption: string;
-    sessionType: string;
-    category: string;
-    slug: string;
-    eventTypeName?: string;
-  }>;
-}
-
-const FILTER_TABS: Array<{
-  id: "all" | "studio" | "maternity" | "wedding" | "event" | "official";
-  label: string;
-}> = [
-  { id: "all", label: "All Collections" },
-  { id: "studio", label: "Studio & Family" },
-  { id: "maternity", label: "Maternity & Motherhood" },
-  { id: "wedding", label: "Weddings & Couples" },
-  { id: "event", label: "Events & Milestones" },
-  { id: "official", label: "Official & Executive" },
-];
-
-function mapSessionSlugToGroup(
-  slug: string,
-  sessionCat?: string
-): "studio" | "maternity" | "wedding" | "event" | "official" {
-  const s = (slug || "").toLowerCase();
-  if (s.includes("maternity") || s.includes("motherhood") || s.includes("newborn")) {
-    return "maternity";
-  }
-  if (s.includes("wedding") || s.includes("couple")) {
-    return "wedding";
-  }
-  if (s.includes("event") || s.includes("cultural") || s.includes("milestone") || s.includes("memorial")) {
-    return "event";
-  }
-  if (s.includes("official") || s.includes("individual") || s.includes("commercial") || s.includes("woodhall") || s.includes("corporate")) {
-    return "official";
-  }
-  if (sessionCat === "events") return "event";
-  if (sessionCat === "portraits") return "official";
-  return "studio";
-}
-
-function getBadgeForGroup(group: "studio" | "maternity" | "wedding" | "event" | "official", explicitTitle?: string): string {
-  if (
-    explicitTitle &&
-    explicitTitle.length <= 26 &&
-    !explicitTitle.toLowerCase().includes("archive") &&
-    !explicitTitle.toLowerCase().includes("files to send")
-  ) {
-    return explicitTitle;
-  }
-  switch (group) {
-    case "maternity":
-      return "Maternity & Motherhood";
-    case "wedding":
-      return "Weddings & Nuptials";
-    case "event":
-      return "Event Coverage";
-    case "official":
-      return "Official & Executive";
-    case "studio":
-    default:
-      return "Studio & Family";
-  }
+  galleryPhotos?: CuratedGalleryPhotoInput[];
+  initialCards?: CuratedCollectionCard[] | null;
+  initialMeta?: CuratedCollectionsMeta | null;
 }
 
 function CollectionCardImage({
@@ -98,7 +33,6 @@ function CollectionCardImage({
   const [isLoaded, setIsLoaded] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
 
-  // Auto-upgrade client JPGs to WebP for 80% faster load
   const optimizedSrc = useMemo(() => {
     if (!src) return src;
     if (src.startsWith("/images/client/") && /\.(jpe?g)$/i.test(src)) {
@@ -107,7 +41,6 @@ function CollectionCardImage({
     return src;
   }, [src]);
 
-  // Bulletproof hydration & load tracking (Direct DOM event + polling + safety timeout)
   useEffect(() => {
     const img = imgRef.current;
     if (!img) return;
@@ -118,9 +51,7 @@ function CollectionCardImage({
     }
 
     const onNativeLoad = () => {
-      if (img.naturalWidth > 0) {
-        setIsLoaded(true);
-      }
+      if (img.naturalWidth > 0) setIsLoaded(true);
     };
     const onNativeError = () => {
       if (img.src.endsWith(".webp")) {
@@ -141,9 +72,7 @@ function CollectionCardImage({
     }, 100);
 
     const maxTimer = setTimeout(() => {
-      if (img.complete && img.naturalWidth > 0) {
-        setIsLoaded(true);
-      }
+      if (img.complete && img.naturalWidth > 0) setIsLoaded(true);
       clearInterval(interval);
     }, 8000);
 
@@ -157,7 +86,6 @@ function CollectionCardImage({
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#EDE7DD]">
-      {/* Studio ivory shimmer placeholder while image loads (never harsh brown or black void) */}
       <div
         className={`absolute inset-0 bg-[#EDE7DD] transition-opacity duration-700 ease-out pointer-events-none z-0 ${
           isLoaded ? "opacity-0" : "opacity-100"
@@ -192,79 +120,68 @@ function CollectionCardImage({
 export function CuratedCollectionsSection({
   sessions,
   galleryPhotos = [],
+  initialCards = null,
+  initialMeta = null,
 }: CuratedCollectionsSectionProps) {
-  const [activeCategory, setActiveCategory] = useState<
-    "all" | "studio" | "maternity" | "wedding" | "event" | "official"
-  >("all");
+  const [meta, setMeta] = useState<CuratedCollectionsMeta>(() => normalizeCuratedMeta(initialMeta));
+  const [customCards, setCustomCards] = useState<CuratedCollectionCard[] | null>(() =>
+    normalizeCuratedCards(initialCards)
+  );
+  const [activeCategory, setActiveCategory] = useState<string>("all");
   const trackContainerRef = useRef<HTMLDivElement>(null);
 
-  // Build capped list: maximum 3 distinct photos per service group (no duplicates)
-  const allCards = useMemo(() => {
-    const seenImages = new Set<string>();
-    const countPerGroup: Record<string, number> = {
-      studio: 0,
-      maternity: 0,
-      wedding: 0,
-      event: 0,
-      official: 0,
+  // Sync live overrides saved in Studio Settings / Site Content immediately
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/content?_t=${Date.now()}`, { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active || !data?.success || !data?.content) return;
+        const normalized = normalizeCuratedCards(data.content.curated_collections);
+        if (normalized !== null) {
+          setCustomCards(normalized);
+        }
+        if (data.content.curated_collections_meta) {
+          setMeta(normalizeCuratedMeta(data.content.curated_collections_meta));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
     };
-    const cards: CollectionPhotoCard[] = [];
+  }, []);
 
-    // 1. First add signature live session types (up to 3 per group)
-    for (const st of sessions) {
-      if (!st.heroImage || st.slug === "not-sure") continue;
-      if (seenImages.has(st.heroImage)) continue;
-      const group = mapSessionSlugToGroup(st.slug, st.category);
-      if (countPerGroup[group] >= 3) continue;
-
-      seenImages.add(st.heroImage);
-      countPerGroup[group]++;
-      cards.push({
-        id: `session-${st.slug}`,
-        badge: getBadgeForGroup(group, st.title),
-        categoryGroup: group,
-        imageUrl: st.heroImage,
-        href: `/sessions/${st.slug}`,
-      });
+  // Reset active category if removed by admin
+  useEffect(() => {
+    if (activeCategory !== "all" && !meta.tabs.some((t) => t.id === activeCategory)) {
+      setActiveCategory("all");
     }
+  }, [meta.tabs, activeCategory]);
 
-    // 2. Supplement with distinct gallery photos from Neon DB (capping each group at 3 max)
-    for (const gp of galleryPhotos) {
-      if (!gp.src || seenImages.has(gp.src)) continue;
-      const group = mapSessionSlugToGroup(gp.sessionType || gp.slug);
-      if (countPerGroup[group] >= 3) continue;
+  const allCards = useMemo(() => {
+    if (customCards !== null) return customCards;
+    return deriveDefaultCuratedCards(sessions, galleryPhotos);
+  }, [customCards, sessions, galleryPhotos]);
 
-      seenImages.add(gp.src);
-      countPerGroup[group]++;
-      cards.push({
-        id: `gal-${gp.id}`,
-        badge: getBadgeForGroup(group, gp.eventTypeName || gp.category),
-        categoryGroup: group,
-        imageUrl: gp.src,
-        href: `/portfolio?category=${encodeURIComponent(gp.slug || "studio")}`,
-      });
-    }
-
-    return cards;
-  }, [sessions, galleryPhotos]);
-
-  // Filter cards by selected category tab
   const displayCards = useMemo(() => {
     if (activeCategory === "all") return allCards;
-    return allCards.filter((c) => {
-      if (activeCategory === "studio") {
-        return c.categoryGroup === "studio";
-      }
-      return c.categoryGroup === activeCategory;
-    });
+    return allCards.filter((c) => c.categoryGroup === activeCategory);
   }, [allCards, activeCategory]);
 
   const handleManualScroll = (direction: "prev" | "next") => {
     const el = trackContainerRef.current;
     if (!el) return;
-    const distance = direction === "next" ? 360 : -360;
-    el.scrollBy({ left: distance, behavior: "smooth" });
+    el.scrollBy({ left: direction === "next" ? 360 : -360, behavior: "smooth" });
   };
+
+  const headlineParts = meta.headline.includes("\n")
+    ? meta.headline.split("\n")
+    : meta.headline.includes(".")
+    ? [
+        meta.headline.split(".")[0],
+        meta.headline.split(".").slice(1).join(".").trim(),
+      ]
+    : [meta.headline];
 
   return (
     <section
@@ -277,19 +194,24 @@ export function CuratedCollectionsSection({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <span className="font-body text-[10px] uppercase tracking-[0.26em] text-gold font-bold block mb-1.5">
-              Curated Collections
+              {meta.kicker}
             </span>
             <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl text-deep font-normal leading-tight">
-              Unhurried Sessions for<br className="hidden sm:block" /> Every Milestone
+              {headlineParts[0]}
+              {headlineParts[1] && (
+                <>
+                  <br className="hidden sm:block" /> {headlineParts[1]}
+                </>
+              )}
             </h2>
           </div>
 
           <div className="flex items-center gap-4 self-start sm:self-auto">
             <Link
-              href="/sessions"
+              href={meta.ctaHref || "/sessions"}
               className="inline-flex items-center gap-1.5 font-body text-[11px] uppercase tracking-wider text-deep hover:text-gold font-semibold transition-colors shrink-0 group"
             >
-              <span>View all session types</span>
+              <span>{meta.ctaLabel}</span>
               <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.5] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
             </Link>
 
@@ -316,7 +238,7 @@ export function CuratedCollectionsSection({
 
         {/* Interactive Category Selector Pills Atop the Pictures */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          {FILTER_TABS.map((tab) => {
+          {meta.tabs.map((tab) => {
             const isSelected = activeCategory === tab.id;
             return (
               <button
@@ -336,7 +258,7 @@ export function CuratedCollectionsSection({
         </div>
       </div>
 
-      {/* Unboxed Horizontal Showcase Track: 3 Photos Per Service, No Duplicates, Minimal Content */}
+      {/* Horizontal Showcase Track */}
       <div
         ref={trackContainerRef}
         className="relative w-full overflow-x-auto no-scrollbar py-2 px-4 sm:px-6 lg:px-8 scroll-smooth"
@@ -355,28 +277,25 @@ export function CuratedCollectionsSection({
                 key={card.id}
                 className="group relative w-[260px] sm:w-[300px] lg:w-[325px] shrink-0 overflow-hidden rounded-2xl bg-[#EDE7DD] shadow-[0_8px_24px_rgba(24,20,17,0.12)] hover:shadow-[0_16px_36px_rgba(24,20,17,0.22)] transition-all duration-500 cursor-pointer"
               >
-                <Link href={card.href} className="block relative aspect-[3/4] sm:aspect-[2/3] w-full overflow-hidden">
+                <Link href={card.href || "/sessions"} className="block relative aspect-[3/4] sm:aspect-[2/3] w-full overflow-hidden">
                   <CollectionCardImage
                     src={card.imageUrl}
                     alt={`${card.badge} - LamSparks Photography Abuja`}
                     priority={idx < 3}
                   />
 
-                  {/* Subtle soft gradient so top pill and bottom explore button pop without muddying image shadows */}
                   <div className="absolute inset-0 z-[2] bg-gradient-to-t from-black/35 via-transparent to-black/15 pointer-events-none" />
 
-                  {/* Category Badge Atop the Picture */}
                   <div className="absolute top-3.5 left-3.5 right-3.5 z-[3] flex items-center justify-between pointer-events-none">
                     <span className="font-body text-[10px] uppercase tracking-[0.2em] text-warm-white font-semibold bg-black/40 backdrop-blur-md border border-white/20 px-3 py-1 rounded-full truncate max-w-[90%]">
                       {card.badge}
                     </span>
                   </div>
 
-                  {/* Only Explore Button at Bottom */}
                   <div className="absolute bottom-3.5 right-3.5 z-[3]">
                     <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/55 group-hover:bg-gold backdrop-blur-md border border-white/25 group-hover:border-gold text-warm-white group-hover:text-deep transition-all duration-300 shadow-sm">
                       <span className="font-body text-[10px] sm:text-[11px] uppercase tracking-wider font-bold">
-                        Explore
+                        {card.ctaText || "Explore"}
                       </span>
                       <ArrowUpRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                     </span>

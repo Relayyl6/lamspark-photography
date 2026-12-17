@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { HeroWheelEditor } from "./HeroWheelEditor";
+import { CuratedCollectionsEditor } from "./CuratedCollectionsEditor";
 import {
   FileText,
   Save,
@@ -23,6 +24,8 @@ import {
   Camera,
   BookOpen,
   UploadCloud,
+  Grid,
+  RefreshCw,
 } from "lucide-react";
 
 interface ContentField {
@@ -136,7 +139,7 @@ const DEFAULT_TRUST_STATS = [
   },
 ];
 
-type SubTab = "general" | "wheel" | "testimonials" | "stories" | "faqs" | "stats" | "perspectives";
+type SubTab = "general" | "wheel" | "collections" | "testimonials" | "stories" | "faqs" | "stats" | "perspectives";
 
 function ImageUploadField({
   label,
@@ -226,31 +229,50 @@ export function SiteContentEditor() {
   const [stats, setStats] = useState<any[]>([]);
   const [perspectives, setPerspectives] = useState<any[]>([]);
 
-  useEffect(() => {
-    async function loadContent() {
-      setIsLoading(true);
-      try {
-        const res = await fetch("/api/admin/content");
-        const data = await res.json();
-        if (data.content) {
-          setContentValues(data.content);
-          if (Array.isArray(data.content.hero_wheel_cards)) setWheelCards(data.content.hero_wheel_cards);
-          if (Array.isArray(data.content.site_testimonials)) setTestimonials(data.content.site_testimonials);
-          if (Array.isArray(data.content.site_stories)) setStories(data.content.site_stories);
-          if (Array.isArray(data.content.site_faqs)) setFaqs(data.content.site_faqs);
-          if (Array.isArray(data.content.about_stats) && data.content.about_stats.length > 0) {
-            setStats(data.content.about_stats);
-          } else {
-            setStats(DEFAULT_TRUST_STATS);
-          }
-          if (Array.isArray(data.content.camera_perspectives)) setPerspectives(data.content.camera_perspectives);
-        }
-      } catch (err) {
-        console.error("Failed to load content:", err);
-      } finally {
-        setIsLoading(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadContent = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    try {
+      const res = await fetch(`/api/admin/content?_t=${Date.now()}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || `HTTP ${res.status} loading content`);
       }
+      const data = await res.json();
+      if (data.content) {
+        setContentValues(data.content);
+        if (Array.isArray(data.content.hero_wheel_cards)) setWheelCards(data.content.hero_wheel_cards);
+        if (Array.isArray(data.content.site_testimonials)) setTestimonials(data.content.site_testimonials);
+        if (Array.isArray(data.content.site_stories)) setStories(data.content.site_stories);
+        if (Array.isArray(data.content.site_faqs)) setFaqs(data.content.site_faqs);
+        if (Array.isArray(data.content.about_stats) && data.content.about_stats.length > 0) {
+          setStats(data.content.about_stats);
+        } else {
+          setStats(DEFAULT_TRUST_STATS);
+        }
+        if (Array.isArray(data.content.camera_perspectives)) setPerspectives(data.content.camera_perspectives);
+      }
+    } catch (err: any) {
+      console.error("Failed to load content:", err);
+      setLoadError(
+        err?.name === "AbortError"
+          ? "Request timed out loading content from Neon. Click Retry below."
+          : err?.message || "Failed to load site content."
+      );
+    } finally {
+      clearTimeout(timeout);
+      setIsLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
     loadContent();
 
     fetch("/api/admin/testimonials")
@@ -280,7 +302,7 @@ export function SiteContentEditor() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [loadContent]);
 
   async function saveItem(key: string, value: any) {
     setSavingKeys((prev) => ({ ...prev, [key]: true }));
@@ -325,6 +347,7 @@ export function SiteContentEditor() {
         {[
           { id: "general", label: "General Copy & Info", icon: FileText },
           { id: "wheel", label: "Hero 3D Wheel", icon: Layers },
+          { id: "collections", label: "Curated Collections", icon: Grid },
           { id: "testimonials", label: "Testimonials & Reviews", icon: Quote },
           { id: "stories", label: "Session Stories", icon: BookOpen },
           { id: "faqs", label: "FAQs", icon: HelpCircle },
@@ -350,7 +373,19 @@ export function SiteContentEditor() {
         })}
       </div>
 
-      {isLoading ? (
+      {loadError ? (
+        <div className="p-8 rounded-2xl bg-rose-50 border border-rose-200 text-center space-y-3">
+          <p className="font-body text-xs font-semibold text-rose-800">{loadError}</p>
+          <button
+            type="button"
+            onClick={loadContent}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-deep text-warm-white text-xs font-semibold hover:bg-gold hover:text-deep transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry Loading Content</span>
+          </button>
+        </div>
+      ) : isLoading ? (
         <div className="p-12 text-center flex items-center justify-center gap-3">
           <Loader2 className="w-5 h-5 animate-spin text-gold" />
           <span className="font-body text-xs text-muted">Loading live content blobs from Neon...</span>
@@ -457,6 +492,22 @@ export function SiteContentEditor() {
               initialCards={wheelCards}
               initialPortfolioPhotos={portfolioPhotos}
               onSaved={(updatedCards) => setWheelCards(updatedCards)}
+            />
+          )}
+
+          {/* TAB 2B: Curated Collections CRUD */}
+          {activeSubTab === "collections" && (
+            <CuratedCollectionsEditor
+              initialCards={Array.isArray(contentValues.curated_collections) ? contentValues.curated_collections : null}
+              initialMeta={contentValues.curated_collections_meta || null}
+              initialPortfolioPhotos={portfolioPhotos}
+              onSaved={(updatedCards, updatedMeta) =>
+                setContentValues((prev) => ({
+                  ...prev,
+                  curated_collections: updatedCards,
+                  curated_collections_meta: updatedMeta,
+                }))
+              }
             />
           )}
 

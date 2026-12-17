@@ -3,8 +3,9 @@ import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
 
 export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 
-const sql = neon(process.env.DATABASE_URL!);
+const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" } });
 
 // GET: return all site content & settings
 export async function GET(req: NextRequest) {
@@ -23,7 +24,10 @@ export async function GET(req: NextRequest) {
       content[row.key] = row.value;
     }
 
-    return NextResponse.json({ content });
+    return NextResponse.json(
+      { content },
+      { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
+    );
   } catch (err: any) {
     console.error("[content GET]", err);
     return NextResponse.json({ error: err.message }, { status: 500 });

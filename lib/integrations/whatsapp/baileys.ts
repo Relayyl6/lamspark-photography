@@ -6,6 +6,7 @@ import {
 } from "@/lib/ai/service";
 import {
   assess,
+  evaluateInboxEligibility,
   handleInboundMessage,
   type ConversationState,
 } from "@/lib/ai/studio-assistant";
@@ -39,6 +40,7 @@ export interface BaileysDiagnostics {
     fromMeUnknown: number;
     recentEcho: number;
     deduped: number;
+    filteredNonBusiness: number;
   };
 }
 
@@ -92,6 +94,7 @@ function createDefaultDiagnostics(): BaileysDiagnostics {
       fromMeUnknown: 0,
       recentEcho: 0,
       deduped: 0,
+      filteredNonBusiness: 0,
     },
   };
 }
@@ -687,174 +690,223 @@ export async function initWhatsApp(
           await withPhoneLock(formattedPhone, async () => {
             try {
               const client = await sql.query(
-                `SELECT id, name, whatsapp_e164, messaging_consent FROM client WHERE whatsapp_e164 = $1 LIMIT 1`,
+                `SELECT c.id, c.name, c.whatsapp_e164, c.messaging_consent,
+                   EXISTS(SELECT 1 FROM enquiry e WHERE e.client_id = c.id) AS has_enquiry
+                 FROM client c
+                 WHERE c.whatsapp_e164 = $1
+                 LIMIT 1`,
                 [formattedPhone]
               );
 
-              // Ignore outbound messages sent from phone to contacts not in studio inbox
-              if (m.key.fromMe && !isSelfChat && client.length === 0) {
+              const existingClientId: string | null = client[0]?.id || null;
+              let existingConv: any = null;
+              let isVerifiedStudioClient = Boolean(client[0]?.has_enquiry);
+              let recentHistory: Array<{ direction: string; body: string; isBusiness: boolean }> = [];
+
+              if (existingClientId) {
+                const convRows = await sql.query(
+                  `SELECT cv.id, cv.state,
+                     EXISTS(
+                       SELECT 1 FROM message m2
+                       WHERE m2.conversation_id = cv.id
+                         AND m2.direction = 'inbound'
+                         AND m2.is_business = true
+                         AND m2.category = 'business'
+                     ) AS has_biz_msg
+                   FROM conversation cv
+                   WHERE cv.client_id = $1 AND cv.channel = 'whatsapp'
+                   ORDER BY cv.updated_at DESC LIMIT 1`,
+                  [existingClientId]
+                );
+                existingConv = convRows[0] || null;
+                if (existingConv?.has_biz_msg) {
+                  isVerifiedStudioClient = true;
+                }
+                if (existingConv?.id) {
+                  const histRows = await sql.query(
+                    `SELECT direction, body, is_business FROM message WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 6`,
+                    [existingConv.id]
+                  );
+                  recentHistory = [...histRows].reverse().map((r) => ({
+                    direction: String(r.direction || "inbound"),
+                    body: String(r.body || ""),
+                    isBusiness: Boolean(r.is_business),
+                  }));
+                }
+              }
+
+              const direction = m.key.fromMe && !isSelfChat ? "outbound" : "inbound";
+
+              // Outbound messages sent from phone owner only enter if contact is already a verified studio client
+              if (direction === "outbound" && !isVerifiedStudioClient) {
                 stateRef.diagnostics.skipped.fromMeUnknown += 1;
                 return;
               }
 
-            let clientId: string;
-            let hasConsent = true;
-            if (client.length > 0) {
-              clientId = client[0].id;
-              hasConsent = client[0].messaging_consent !== false;
-            } else {
-              const newClient = await sql.query(
-                `INSERT INTO client (
-                  id, name, whatsapp_e164, source_first, messaging_consent, created_at, updated_at
-                ) VALUES (
-                  gen_random_uuid(), $1, $2, 'whatsapp_baileys', true, NOW(), NOW()
-                ) RETURNING id`,
-                [senderName, formattedPhone]
-              );
-              clientId = newClient[0].id;
-            }
+              let hasConsent = existingClientId ? client[0].messaging_consent !== false : true;
+              let convState: string = existingConv?.state || "bot";
+              let precomputedDecision: Awaited<ReturnType<typeof evaluateInboxEligibility>>["decision"] | null = null;
 
-            const conv = await sql.query(
-              `SELECT id, state FROM conversation
-               WHERE client_id = $1 AND channel = 'whatsapp'
-               ORDER BY updated_at DESC LIMIT 1`,
-              [clientId]
-            );
-
-            if (m.key.fromMe && !isSelfChat && conv.length === 0) {
-              return;
-            }
-
-            let convId: string;
-            let convState: string = "bot";
-            if (conv.length > 0) {
-              convId = conv[0].id;
-              convState = conv[0].state || "bot";
-              await sql.query(
-                `UPDATE conversation SET host_account = COALESCE(host_account, $1), account_phone = COALESCE(account_phone, $1) WHERE id = $2`,
-                [hostPhone, convId]
-              );
-            } else {
-              const newConv = await sql.query(
-                `INSERT INTO conversation (
-                  id, client_id, channel, state, host_account, account_phone, last_inbound_at, created_at, updated_at
-                ) VALUES (
-                  gen_random_uuid(), $1, 'whatsapp', 'bot', $2, $2, NOW(), NOW(), NOW()
-                ) RETURNING id`,
-                [clientId, hostPhone]
-              );
-              convId = newConv[0].id;
-            }
-
-            // Deduplicate rapid retries / phone-echoes of messages just written
-            const dupe = await sql.query(
-              `SELECT id FROM message WHERE conversation_id = $1 AND body = $2 AND created_at > NOW() - INTERVAL '2 minutes' LIMIT 1`,
-              [convId, cleanBody]
-            );
-            if (dupe.length > 0) {
-              stateRef.diagnostics.skipped.deduped += 1;
-              return;
-            }
-
-            const direction = m.key.fromMe && !isSelfChat ? "outbound" : "inbound";
-
-            // Pull recent history once for context-aware classification & reply grounding
-            const histRows = await sql.query(
-              `SELECT direction, body, is_business FROM message WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 6`,
-              [convId]
-            );
-            const recentHistory = [...histRows].reverse().map((r) => ({
-              direction: String(r.direction || "inbound"),
-              body: String(r.body || ""),
-              isBusiness: Boolean(r.is_business),
-            }));
-
-            // Human phone takeover: if phone owner texts this contact manually, switch conversation to human mode
-            if (direction === "outbound" && convState === "bot") {
-              convState = "human";
-              await sql
-                .query(`UPDATE conversation SET state = 'human', updated_at = NOW() WHERE id = $1`, [convId])
-                .catch(() => {});
-            }
-
-            let label = "personal";
-            let draft = "";
-            let category = "personal";
-            let isBusiness = false;
-            let autoReplyText: string | null = null;
-            let isOptOut = false;
-
-            if (direction === "inbound") {
-              const timingRows = await sql.query(
-                `SELECT
-                  MAX(CASE WHEN is_business = true AND direction = 'inbound' THEN EXTRACT(EPOCH FROM created_at) * 1000 END) AS last_biz_ms,
-                  MAX(CASE WHEN direction = 'outbound' AND COALESCE(sent_by, '') <> 'LamSparks AI Assistant' THEN EXTRACT(EPOCH FROM created_at) * 1000 END) AS last_human_ms
-                 FROM message
-                 WHERE conversation_id = $1`,
-                [convId]
-              );
-              const botTimeRows = await sql.query(
-                `SELECT EXTRACT(EPOCH FROM created_at) * 1000 AS ts
-                 FROM message
-                 WHERE conversation_id = $1
-                   AND direction = 'outbound'
-                   AND sent_by = 'LamSparks AI Assistant'
-                   AND created_at > NOW() - INTERVAL '1 hour'
-                 ORDER BY created_at DESC LIMIT 10`,
-                [convId]
-              );
-
-              const assistantState: ConversationState = {
-                mode: !hasConsent ? "paused" : convState === "human" ? "human" : convState === "paused" ? "paused" : "bot",
-                lastBusinessAt: timingRows[0]?.last_biz_ms ? Number(timingRows[0].last_biz_ms) : undefined,
-                lastHumanReplyAt: timingRows[0]?.last_human_ms ? Number(timingRows[0].last_human_ms) : undefined,
-                botReplyTimes: botTimeRows.map((r: any) => Number(r.ts)).filter((n: number) => Number.isFinite(n)),
-              };
-
-              const decision = await handleInboundMessage(
-                {
-                  text: cleanBody,
-                  clientName: senderName,
-                  history: recentHistory.map((h) => ({ direction: h.direction, body: h.body })),
-                  state: assistantState,
-                },
-                {
-                  onDecision: (d) => {
-                    console.log(`[StudioAssistant][${formattedPhone}] action=${d.action} trace=${d.trace.join(" -> ")}`);
+              // STRICT BUSINESS-ONLY GATE BEFORE CREATING ANY CLIENT / CONVERSATION / MESSAGE ROWS
+              if (direction === "inbound" && !isVerifiedStudioClient) {
+                const { allowIntoInbox, decision } = await evaluateInboxEligibility(
+                  {
+                    text: cleanBody,
+                    clientName: senderName,
+                    history: recentHistory.map((h) => ({ direction: h.direction, body: h.body })),
+                    state: {
+                      mode: !hasConsent ? "paused" : convState === "human" ? "human" : convState === "paused" ? "paused" : "bot",
+                      botReplyTimes: [],
+                    },
+                    isVerifiedClient: false,
                   },
+                  {
+                    onDecision: (d) => {
+                      console.log(`[StudioFilter][${formattedPhone}] action=${d.action} trace=${d.trace.join(" -> ")}`);
+                    },
+                  }
+                );
+
+                if (!allowIntoInbox) {
+                  stateRef.diagnostics.skipped.filteredNonBusiness =
+                    (stateRef.diagnostics.skipped.filteredNonBusiness || 0) + 1;
+                  return;
                 }
-              );
-
-              const threadActive = Boolean(
-                assistantState.lastBusinessAt && Date.now() - assistantState.lastBusinessAt < 24 * 3600e3
-              );
-              const assessed = decision.assessment ?? assess(cleanBody, { threadActive });
-              isBusiness = assessed.verdict === "business";
-              category =
-                assessed.verdict === "business"
-                  ? "business"
-                  : assessed.verdict === "automated"
-                  ? "automated"
-                  : "personal";
-              label = decision.intent || assessed.intent || (category === "automated" ? "spam" : "personal");
-              draft = decision.reply ? `${decision.reason} | Draft: ${decision.reply}` : decision.reason;
-
-              if (decision.action === "opt_out") {
-                isOptOut = true;
-                hasConsent = false;
-                convState = "paused";
-                await sql.query(`UPDATE client SET messaging_consent = false, updated_at = NOW() WHERE id = $1`, [clientId]).catch(() => {});
-                await sql.query(`UPDATE conversation SET state = 'paused', updated_at = NOW() WHERE id = $1`, [convId]).catch(() => {});
-              } else if (type === "notify" && decision.action === "auto_reply" && decision.reply && hasConsent) {
-                autoReplyText = decision.reply;
+                precomputedDecision = decision;
               }
-            } else {
-              // Human owner outbound message preserves thread classification cleanly without polluting unrelated contacts
-              const hadBiz = recentHistory.some((h) => h.isBusiness);
-              isBusiness = hadBiz;
-              category = hadBiz ? "business" : "personal";
-              label = hadBiz ? "session_inquiry" : "personal";
-            }
+
+              // Passed strict business gate (or verified studio client) -> now safely persist to CRM & Inbox
+              let clientId: string;
+              if (existingClientId) {
+                clientId = existingClientId;
+              } else {
+                const newClient = await sql.query(
+                  `INSERT INTO client (
+                    id, name, whatsapp_e164, source_first, messaging_consent, created_at, updated_at
+                  ) VALUES (
+                    gen_random_uuid(), $1, $2, 'whatsapp_baileys', true, NOW(), NOW()
+                  ) RETURNING id`,
+                  [senderName, formattedPhone]
+                );
+                clientId = newClient[0].id;
+              }
+
+              let convId: string;
+              if (existingConv?.id) {
+                convId = existingConv.id;
+                await sql.query(
+                  `UPDATE conversation SET host_account = COALESCE(host_account, $1), account_phone = COALESCE(account_phone, $1) WHERE id = $2`,
+                  [hostPhone, convId]
+                );
+              } else {
+                const newConv = await sql.query(
+                  `INSERT INTO conversation (
+                    id, client_id, channel, state, host_account, account_phone, last_inbound_at, created_at, updated_at
+                  ) VALUES (
+                    gen_random_uuid(), $1, 'whatsapp', 'bot', $2, $2, NOW(), NOW(), NOW()
+                  ) RETURNING id`,
+                  [clientId, hostPhone]
+                );
+                convId = newConv[0].id;
+              }
+
+              // Deduplicate rapid retries / phone-echoes of messages just written
+              const dupe = await sql.query(
+                `SELECT id FROM message WHERE conversation_id = $1 AND body = $2 AND created_at > NOW() - INTERVAL '2 minutes' LIMIT 1`,
+                [convId, cleanBody]
+              );
+              if (dupe.length > 0) {
+                stateRef.diagnostics.skipped.deduped += 1;
+                return;
+              }
+
+              // Human phone takeover: if phone owner texts this studio client manually, switch conversation to human mode
+              if (direction === "outbound" && convState === "bot") {
+                convState = "human";
+                await sql
+                  .query(`UPDATE conversation SET state = 'human', updated_at = NOW() WHERE id = $1`, [convId])
+                  .catch(() => {});
+              }
+
+              let label = "session_inquiry";
+              let draft = "";
+              let category = "business";
+              let isBusiness = true;
+              let autoReplyText: string | null = null;
+              let isOptOut = false;
+
+              if (direction === "inbound") {
+                const timingRows = await sql.query(
+                  `SELECT
+                    MAX(CASE WHEN is_business = true AND direction = 'inbound' THEN EXTRACT(EPOCH FROM created_at) * 1000 END) AS last_biz_ms,
+                    MAX(CASE WHEN direction = 'outbound' AND COALESCE(sent_by, '') <> 'LamSparks AI Assistant' THEN EXTRACT(EPOCH FROM created_at) * 1000 END) AS last_human_ms
+                   FROM message
+                   WHERE conversation_id = $1`,
+                  [convId]
+                );
+                const botTimeRows = await sql.query(
+                  `SELECT EXTRACT(EPOCH FROM created_at) * 1000 AS ts
+                   FROM message
+                   WHERE conversation_id = $1
+                     AND direction = 'outbound'
+                     AND sent_by = 'LamSparks AI Assistant'
+                     AND created_at > NOW() - INTERVAL '1 hour'
+                   ORDER BY created_at DESC LIMIT 10`,
+                  [convId]
+                );
+
+                const assistantState: ConversationState = {
+                  mode: !hasConsent ? "paused" : convState === "human" ? "human" : convState === "paused" ? "paused" : "bot",
+                  lastBusinessAt: timingRows[0]?.last_biz_ms ? Number(timingRows[0].last_biz_ms) : undefined,
+                  lastHumanReplyAt: timingRows[0]?.last_human_ms ? Number(timingRows[0].last_human_ms) : undefined,
+                  botReplyTimes: botTimeRows.map((r: any) => Number(r.ts)).filter((n: number) => Number.isFinite(n)),
+                };
+
+                const decision =
+                  precomputedDecision ||
+                  (await handleInboundMessage(
+                    {
+                      text: cleanBody,
+                      clientName: senderName,
+                      history: recentHistory.map((h) => ({ direction: h.direction, body: h.body })),
+                      state: assistantState,
+                      isVerifiedClient: isVerifiedStudioClient,
+                    },
+                    {
+                      onDecision: (d) => {
+                        console.log(`[StudioAssistant][${formattedPhone}] action=${d.action} trace=${d.trace.join(" -> ")}`);
+                      },
+                    }
+                  ));
+
+                const threadActive = Boolean(
+                  assistantState.lastBusinessAt && Date.now() - assistantState.lastBusinessAt < 24 * 3600e3
+                );
+                const assessed = decision.assessment ?? assess(cleanBody, { threadActive, isVerifiedClient: isVerifiedStudioClient });
+                isBusiness = assessed.verdict === "business" || isVerifiedStudioClient;
+                category =
+                  assessed.verdict === "automated"
+                    ? "automated"
+                    : isBusiness
+                    ? "business"
+                    : "personal";
+                label = decision.intent || assessed.intent || (isBusiness ? "session_inquiry" : "personal");
+                draft = decision.reply ? `${decision.reason} | Draft: ${decision.reply}` : decision.reason;
+
+                if (decision.action === "opt_out") {
+                  isOptOut = true;
+                  hasConsent = false;
+                  convState = "paused";
+                  await sql.query(`UPDATE client SET messaging_consent = false, updated_at = NOW() WHERE id = $1`, [clientId]).catch(() => {});
+                  await sql.query(`UPDATE conversation SET state = 'paused', updated_at = NOW() WHERE id = $1`, [convId]).catch(() => {});
+                } else if (type === "notify" && decision.action === "auto_reply" && decision.reply && hasConsent) {
+                  autoReplyText = decision.reply;
+                }
+              } else {
+                isBusiness = true;
+                category = "business";
+                label = "session_inquiry";
+              }
 
             await sql.query(
               `INSERT INTO message (

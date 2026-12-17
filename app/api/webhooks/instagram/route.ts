@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
-import { triageInboundMessage } from "@/lib/ai/service";
+import { evaluateInboxEligibility } from "@/lib/ai/studio-assistant";
 
 const sql = neon(process.env.DATABASE_URL!);
 
@@ -38,60 +38,91 @@ export async function POST(req: NextRequest) {
 
         if (!senderId || !textBody) continue;
 
-        // Fetch or create client for this Instagram user
         const igHandle = `@ig_user_${senderId.slice(-4)}`;
-        let clientRows = await sql`
-          SELECT id FROM client
-          WHERE phone = ${'ig:' + senderId} OR email = ${'ig:' + senderId}
-          LIMIT 1
-        `;
+        const igKey = `ig:${senderId}`;
+        const existingClient = await sql.query(
+          `SELECT c.id,
+             EXISTS(SELECT 1 FROM enquiry e WHERE e.client_id = c.id) AS has_enquiry
+           FROM client c
+           WHERE c.whatsapp_e164 = $1 OR c.instagram_handle = $2
+           LIMIT 1`,
+          [igKey, igHandle]
+        );
 
-        let clientId = clientRows[0]?.id;
+        const existingClientId: string | null = existingClient[0]?.id || null;
+        let convId: string | null = null;
+        let isVerifiedStudioClient = Boolean(existingClient[0]?.has_enquiry);
+
+        if (existingClientId) {
+          const convRows = await sql.query(
+            `SELECT cv.id,
+               EXISTS(
+                 SELECT 1 FROM message m2
+                 WHERE m2.conversation_id = cv.id
+                   AND m2.direction = 'inbound'
+                   AND m2.is_business = true
+                   AND m2.category = 'business'
+               ) AS has_biz_msg
+             FROM conversation cv
+             WHERE cv.client_id = $1 AND cv.channel = 'instagram'
+             LIMIT 1`,
+            [existingClientId]
+          );
+          convId = convRows[0]?.id || null;
+          if (convRows[0]?.has_biz_msg) isVerifiedStudioClient = true;
+        }
+
+        let intentLabel = "session_inquiry";
+        let decisionReason = "Verified studio client thread.";
+        if (!isVerifiedStudioClient) {
+          const { allowIntoInbox, decision } = await evaluateInboxEligibility({
+            text: textBody.trim(),
+            clientName: igHandle,
+            history: [],
+            state: { mode: "bot", botReplyTimes: [] },
+            isVerifiedClient: false,
+          });
+          if (!allowIntoInbox) {
+            continue;
+          }
+          intentLabel = decision.intent || "session_inquiry";
+          decisionReason = decision.reply ? `${decision.reason} | Draft: ${decision.reply}` : decision.reason;
+        }
+
+        let clientId = existingClientId;
         if (!clientId) {
-          const newClient = await sql`
-            INSERT INTO client (id, name, phone, created_at, updated_at)
-            VALUES (gen_random_uuid(), ${igHandle}, ${'ig:' + senderId}, NOW(), NOW())
-            RETURNING id
-          `;
+          const newClient = await sql.query(
+            `INSERT INTO client (id, name, whatsapp_e164, instagram_handle, source_first, messaging_consent, created_at, updated_at)
+             VALUES (gen_random_uuid(), $1, $2, $3, 'instagram_graph', true, NOW(), NOW())
+             RETURNING id`,
+            [igHandle, igKey, igHandle]
+          );
           clientId = newClient[0].id;
         }
 
-        // Find or create Instagram conversation
-        let convRows = await sql`
-          SELECT id FROM conversation
-          WHERE client_id = ${clientId} AND channel = 'instagram'
-          LIMIT 1
-        `;
-
-        let convId = convRows[0]?.id;
         if (!convId) {
-          const newConv = await sql`
-            INSERT INTO conversation (id, client_id, channel, state, created_at, updated_at)
-            VALUES (gen_random_uuid(), ${clientId}, 'instagram', 'ai', NOW(), NOW())
-            RETURNING id
-          `;
+          const newConv = await sql.query(
+            `INSERT INTO conversation (id, client_id, channel, state, last_inbound_at, created_at, updated_at)
+             VALUES (gen_random_uuid(), $1, 'instagram', 'bot', NOW(), NOW(), NOW())
+             RETURNING id`,
+            [clientId]
+          );
           convId = newConv[0].id;
         }
 
-        // Insert message
-        await sql`
-          INSERT INTO message (
-            id, conversation_id, direction, body, sent_by, status, created_at, updated_at
-          )
-          VALUES (
-            gen_random_uuid(), ${convId}, 'inbound', ${textBody}, ${igHandle}, 'delivered', NOW(), NOW()
-          )
-        `;
+        await sql.query(
+          `INSERT INTO message (
+            id, conversation_id, direction, body, status, ai_label, ai_draft, category, is_business, created_at, updated_at
+          ) VALUES (
+            gen_random_uuid(), $1, 'inbound', $2, 'delivered', $3, $4, 'business', true, NOW(), NOW()
+          )`,
+          [convId, textBody.trim(), intentLabel, decisionReason]
+        );
 
-        // Update conversation timestamp
-        await sql`
-          UPDATE conversation
-          SET updated_at = NOW()
-          WHERE id = ${convId}
-        `;
-
-        const triage = triageInboundMessage(textBody);
-        console.log(`[Instagram Webhook] Ingested message from ${igHandle} to conv ${convId}. AI triage: ${triage.label}`);
+        await sql.query(
+          `UPDATE conversation SET last_inbound_at = NOW(), updated_at = NOW() WHERE id = $1`,
+          [convId]
+        );
       }
     }
 

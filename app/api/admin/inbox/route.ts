@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
-import { handleInboundMessage } from "@/lib/ai/studio-assistant";
+import { handleInboundMessage, evaluateInboxEligibility } from "@/lib/ai/studio-assistant";
 import { sendWhatsAppMessage } from "@/lib/integrations/whatsapp/baileys";
 import { sendInstagramMessage } from "@/lib/integrations/instagram/client";
 
-const sql = neon(process.env.DATABASE_URL!);
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 
-// GET: fetch active client conversations with messages
+const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" } });
+
+// GET: fetch ONLY verified studio business conversations
 export async function GET() {
   const admin = await requireAdmin();
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -36,6 +39,16 @@ export async function GET() {
         ) as messages
       FROM conversation cv
       JOIN client c ON cv.client_id = c.id
+      WHERE (
+        EXISTS (SELECT 1 FROM enquiry e WHERE e.client_id = cv.client_id)
+        OR EXISTS (
+          SELECT 1 FROM message m2
+          WHERE m2.conversation_id = cv.id
+            AND m2.direction = 'inbound'
+            AND m2.is_business = true
+            AND m2.category = 'business'
+        )
+      )
       ORDER BY cv.updated_at DESC
     `);
 
@@ -52,7 +65,10 @@ export async function GET() {
       messages: cv.messages || [],
     }));
 
-    return NextResponse.json({ conversations });
+    return NextResponse.json(
+      { conversations },
+      { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
+    );
   } catch (err: any) {
     console.error("[inbox GET error]", err);
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -81,19 +97,71 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "sender_name and message are required" }, { status: 400 });
       }
 
-      // Normalize identifier
+      // Check if existing contact is already a verified studio client before allowing entry
       const cleanPhone = sender_phone?.trim() || `sim-${Date.now()}`;
-
-      // Find or create client
-      const client = await sql.query(
-        `SELECT id, name, whatsapp_e164 FROM client WHERE whatsapp_e164 = $1 OR name = $2 LIMIT 1`,
+      const existingClient = await sql.query(
+        `SELECT c.id, c.name, c.whatsapp_e164,
+           EXISTS(SELECT 1 FROM enquiry e WHERE e.client_id = c.id) AS has_enquiry
+         FROM client c
+         WHERE c.whatsapp_e164 = $1 OR c.name = $2
+         LIMIT 1`,
         [cleanPhone, sender_name.trim()]
       );
 
-      let clientId: string;
-      if (client.length > 0) {
-        clientId = client[0].id;
-      } else {
+      const existingClientId: string | null = existingClient[0]?.id || null;
+      let existingConv: any = null;
+      let isVerifiedStudioClient = Boolean(existingClient[0]?.has_enquiry);
+      let recentHistory: Array<{ direction: string; body: string }> = [];
+
+      if (existingClientId) {
+        const convRows = await sql.query(
+          `SELECT cv.id, cv.state,
+             EXISTS(
+               SELECT 1 FROM message m2
+               WHERE m2.conversation_id = cv.id
+                 AND m2.direction = 'inbound'
+                 AND m2.is_business = true
+                 AND m2.category = 'business'
+             ) AS has_biz_msg
+           FROM conversation cv
+           WHERE cv.client_id = $1 AND cv.channel = $2
+           LIMIT 1`,
+          [existingClientId, channel]
+        );
+        existingConv = convRows[0] || null;
+        if (existingConv?.has_biz_msg) isVerifiedStudioClient = true;
+        if (existingConv?.id) {
+          const histRows = await sql.query(
+            `SELECT direction, body FROM message WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 6`,
+            [existingConv.id]
+          );
+          recentHistory = [...histRows].reverse().map((r) => ({
+            direction: String(r.direction || "inbound"),
+            body: String(r.body || ""),
+          }));
+        }
+      }
+
+      const convState: string = existingConv?.state || "bot";
+      const { allowIntoInbox, decision } = await evaluateInboxEligibility({
+        text: message.trim(),
+        clientName: sender_name.trim(),
+        history: recentHistory,
+        state: { mode: convState === "human" ? "human" : "bot", botReplyTimes: [] },
+        isVerifiedClient: isVerifiedStudioClient,
+      });
+
+      if (!allowIntoInbox) {
+        return NextResponse.json({
+          success: true,
+          blocked: true,
+          action: "blocked_non_business",
+          reason: decision.reason || "Message classified as personal/non-studio and blocked from entering Inbox.",
+        });
+      }
+
+      let clientId = existingClientId;
+      if (!clientId) {
         const newClient = await sql.query(
           `INSERT INTO client (
             id, name, whatsapp_e164, instagram_handle, source_first, messaging_consent, created_at, updated_at
@@ -110,18 +178,8 @@ export async function POST(req: NextRequest) {
         clientId = newClient[0].id;
       }
 
-      // Find or create conversation
-      const conv = await sql.query(
-        `SELECT id, state FROM conversation WHERE client_id = $1 AND channel = $2 LIMIT 1`,
-        [clientId, channel]
-      );
-
-      let convId: string;
-      let convState: string = "bot";
-      if (conv.length > 0) {
-        convId = conv[0].id;
-        convState = conv[0].state || "bot";
-      } else {
+      let convId = existingConv?.id;
+      if (!convId) {
         const newConv = await sql.query(
           `INSERT INTO conversation (
             id, client_id, channel, state, last_inbound_at, created_at, updated_at
@@ -133,36 +191,17 @@ export async function POST(req: NextRequest) {
         convId = newConv[0].id;
       }
 
-      // Run unified layered decision pipeline (fail-closed toward personal)
-      const histRows = await sql.query(
-        `SELECT direction, body FROM message WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 6`,
-        [convId]
-      );
-      const recentHistory = [...histRows].reverse().map((r) => ({
-        direction: String(r.direction || "inbound"),
-        body: String(r.body || ""),
-      }));
-      const decision = await handleInboundMessage({
-        text: message.trim(),
-        clientName: sender_name.trim(),
-        history: recentHistory,
-        state: { mode: convState === "human" ? "human" : "bot", botReplyTimes: [] },
-      });
-
-      const verdict = decision.assessment?.verdict || "personal";
-      const label = intent_tag || decision.intent || (verdict === "automated" ? "spam" : "personal");
-      const category = verdict === "business" ? "business" : verdict === "automated" ? "automated" : "personal";
-      const isBusiness = verdict === "business";
+      const label = intent_tag || decision.intent || "session_inquiry";
       const draft = decision.reply ? `${decision.reason} | Draft: ${decision.reply}` : decision.reason;
 
-      // Insert inbound message
+      // Insert verified business inbound message
       const inserted = await sql.query(
         `INSERT INTO message (
           id, conversation_id, direction, body, status, ai_label, ai_draft, category, is_business, created_at, updated_at
         ) VALUES (
-          gen_random_uuid(), $1, 'inbound', $2, 'delivered', $3, $4, $5, $6, NOW(), NOW()
+          gen_random_uuid(), $1, 'inbound', $2, 'delivered', $3, $4, 'business', true, NOW(), NOW()
         ) RETURNING *`,
-        [convId, message.trim(), label, draft, category, isBusiness]
+        [convId, message.trim(), label, draft]
       );
 
       // Update conversation timestamp
@@ -357,6 +396,28 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ success: true, state });
   } catch (err: any) {
     console.error("[inbox PUT error]", err);
+    return NextResponse.json({ error: err.message }, { status: 500 });
+  }
+}
+
+// DELETE: dismiss / remove a thread cleanly from Studio Inbox
+export async function DELETE(req: NextRequest) {
+  const admin = await requireAdmin();
+  if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  try {
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ error: "Conversation id is required" }, { status: 400 });
+    }
+
+    await sql.query(`DELETE FROM message WHERE conversation_id = $1`, [id]);
+    await sql.query(`DELETE FROM conversation WHERE id = $1`, [id]);
+
+    return NextResponse.json({ success: true, deletedId: id });
+  } catch (err: any) {
+    console.error("[inbox DELETE error]", err);
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }

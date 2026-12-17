@@ -1,5 +1,5 @@
 import { neon } from "@neondatabase/serverless";
-import { triageInboundMessage } from "@/lib/ai/service";
+import { evaluateInboxEligibility } from "@/lib/ai/studio-assistant";
 
 let IgApiClient: any;
 try {
@@ -252,15 +252,61 @@ export async function syncInstagramInbox(): Promise<number> {
       const bodyText = latestItem.text || "";
       if (!bodyText.trim()) continue;
 
-      // Find or create client
+      // Check if this Instagram handle is already a verified studio client
       let client = await sql.query(
-        `SELECT id FROM client WHERE instagram_handle = $1 OR whatsapp_e164 = $2 LIMIT 1`,
+        `SELECT c.id,
+           EXISTS(SELECT 1 FROM enquiry e WHERE e.client_id = c.id) AS has_enquiry
+         FROM client c
+         WHERE c.instagram_handle = $1 OR c.whatsapp_e164 = $2
+         LIMIT 1`,
         [igHandle, `@${igHandle}`]
       );
 
+      const existingClientId: string | null = client[0]?.id || null;
+      const hostUsername = stateRef.status.username || null;
+      let existingConv: any = null;
+      let isVerifiedStudioClient = Boolean(client[0]?.has_enquiry);
+
+      if (existingClientId) {
+        const convRows = await sql.query(
+          `SELECT cv.id, cv.state,
+             EXISTS(
+               SELECT 1 FROM message m2
+               WHERE m2.conversation_id = cv.id
+                 AND m2.direction = 'inbound'
+                 AND m2.is_business = true
+                 AND m2.category = 'business'
+             ) AS has_biz_msg
+           FROM conversation cv
+           WHERE cv.client_id = $1 AND cv.channel = 'instagram' AND (cv.host_account = $2 OR cv.host_account IS NULL)
+           LIMIT 1`,
+          [existingClientId, hostUsername]
+        );
+        existingConv = convRows[0] || null;
+        if (existingConv?.has_biz_msg) {
+          isVerifiedStudioClient = true;
+        }
+      }
+
+      // STRICT BUSINESS-ONLY GATE before creating client/conversation/message rows
+      let precomputedDecision: Awaited<ReturnType<typeof evaluateInboxEligibility>>["decision"] | null = null;
+      if (!isVerifiedStudioClient) {
+        const { allowIntoInbox, decision } = await evaluateInboxEligibility({
+          text: bodyText.trim(),
+          clientName: senderName,
+          history: [],
+          state: { mode: "bot", botReplyTimes: [] },
+          isVerifiedClient: false,
+        });
+        if (!allowIntoInbox) {
+          continue;
+        }
+        precomputedDecision = decision;
+      }
+
       let clientId: string;
-      if (client.length > 0) {
-        clientId = client[0].id;
+      if (existingClientId) {
+        clientId = existingClientId;
       } else {
         const newClient = await sql.query(
           `INSERT INTO client (
@@ -273,16 +319,9 @@ export async function syncInstagramInbox(): Promise<number> {
         clientId = newClient[0].id;
       }
 
-      // Find or create conversation for this Instagram account
-      const hostUsername = stateRef.status.username || null;
-      let conv = await sql.query(
-        `SELECT id FROM conversation WHERE client_id = $1 AND channel = 'instagram' AND (host_account = $2 OR host_account IS NULL) LIMIT 1`,
-        [clientId, hostUsername]
-      );
-
       let convId: string;
-      if (conv.length > 0) {
-        convId = conv[0].id;
+      if (existingConv?.id) {
+        convId = existingConv.id;
         if (hostUsername) {
           await sql.query(`UPDATE conversation SET host_account = $1 WHERE id = $2 AND host_account IS NULL`, [hostUsername, convId]);
         }
@@ -305,23 +344,16 @@ export async function syncInstagramInbox(): Promise<number> {
       );
 
       if (existingMsg.length === 0) {
-        let label = "session_inquiry";
-        let draft = "";
-        try {
-          const triage = triageInboundMessage(bodyText.trim());
-          if (triage) {
-            label = triage.label;
-            draft = triage.suggestedAction || "";
-          }
-        } catch {
-          label = "session_inquiry";
-        }
+        const label = precomputedDecision?.intent || "session_inquiry";
+        const draft = precomputedDecision?.reply
+          ? `${precomputedDecision.reason} | Draft: ${precomputedDecision.reply}`
+          : precomputedDecision?.reason || "Verified studio client thread.";
 
         await sql.query(
           `INSERT INTO message (
-            id, conversation_id, direction, body, status, ai_label, ai_draft, created_at, updated_at
+            id, conversation_id, direction, body, status, ai_label, ai_draft, category, is_business, created_at, updated_at
           ) VALUES (
-            gen_random_uuid(), $1, 'inbound', $2, 'delivered', $3, $4, NOW(), NOW()
+            gen_random_uuid(), $1, 'inbound', $2, 'delivered', $3, $4, 'business', true, NOW(), NOW()
           )`,
           [convId, bodyText.trim(), label, draft]
         );

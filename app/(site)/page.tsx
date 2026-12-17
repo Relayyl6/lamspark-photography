@@ -48,6 +48,8 @@ async function getHomeData() {
       "hero_kicker",
       "hero_headline",
       "hero_subtitle",
+      "curated_collections",
+      "curated_collections_meta",
       "about_stats",
       "site_testimonials",
     ];
@@ -129,6 +131,11 @@ async function getHomeData() {
       aboutStats,
       testimonials,
       galleryPhotos,
+      curatedCards: Array.isArray(map.curated_collections) ? map.curated_collections : null,
+      curatedMeta:
+        map.curated_collections_meta && typeof map.curated_collections_meta === "object"
+          ? map.curated_collections_meta
+          : null,
     };
   } catch (e) {
     console.error("[getHomeData error]", e);
@@ -137,6 +144,8 @@ async function getHomeData() {
       aboutStats: undefined,
       testimonials: undefined,
       galleryPhotos: [],
+      curatedCards: null,
+      curatedMeta: null,
     };
   }
 }
@@ -182,6 +191,8 @@ export default async function HomePage() {
         <CuratedCollectionsSection
           sessions={Object.values(liveSessions)}
           galleryPhotos={homeData.galleryPhotos}
+          initialCards={homeData.curatedCards}
+          initialMeta={homeData.curatedMeta}
         />
 
         {/* Full-Screen-Width Editorial Testimonial Carousel with Synced Studio Trust Box */}

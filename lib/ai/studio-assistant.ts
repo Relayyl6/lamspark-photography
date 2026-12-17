@@ -60,6 +60,7 @@ export interface InboundInput {
   clientName?: string;
   history?: ChatTurn[];
   state: ConversationState;
+  isVerifiedClient?: boolean;
   now?: number;
 }
 
@@ -67,9 +68,10 @@ export const ASSISTANT_CONFIG = {
   threadTtlMs: 24 * 3600e3, // business thread stays "warm" for 24h
   humanCooldownMs: 30 * 60e3, // bot stays quiet this long after a human reply
   maxBotRepliesPerHour: 3,
-  businessScore: 3, // score >= this -> business (no AI needed)
+  businessScore: 4, // strict threshold: unambiguous studio photography business required
   personalScore: 0, // score <= this -> personal (no AI needed)
-  autoReplyMinConfidence: 0.8,
+  autoReplyMinConfidence: 0.85,
+  inboxEntryMinConfidence: 0.85,
   aiDeadlineMs: 9000, // hard cap on any AI step so webhooks never hang
   maxReplyChars: 240,
 };
@@ -87,114 +89,137 @@ interface Rule {
 }
 
 export const RULES: Rule[] = [
-  // Strong photography / LamSparks evidence
+  // Unambiguous LamSparks / photography buyer intent
   { id: "brand", re: /\b(lamsparks|osemene)\b/i, score: 4 },
   {
     id: "photo_core",
-    re: /\b(photo\s?shoots?|photograph(?:y|ers?)|portraits?|maternity|newborn|head\s?shots?|bridal|pre[-\s]?wedding|retouch\w*|motherhood\s+bundle)\b/i,
+    re: /\b(photo\s?shoots?|photograph(?:y|ers?|ing)|portraits?|maternity\s+(?:shoot|session|photos?|pictures?)|newborn\s+(?:shoot|session|photos?|pictures?)|toddler\s+(?:shoot|session|photos?|pictures?)|family\s+(?:shoot|session|photos?|pictures?|portraits?)|head\s?shots?|bridal\s+(?:shoot|photos?|coverage)|pre[-\s]?wedding|wedding\s+(?:photography|photographer|coverage|shoot|packages?|photos?|pictures?)|event\s+(?:photography|photographer|coverage)|retouch(?:ed|ing)?|soft\s?cop(?:y|ies)|motherhood\s+bundle|enlargement)\b/i,
     score: 4,
     intent: "session_inquiry",
-    intentWeight: 2,
+    intentWeight: 3,
   },
   {
-    id: "booking",
-    re: /\bbook(?:ing|ed)?\b.{0,25}\b(?:date|slot|shoot|session|deposit)\b/i,
-    score: 3,
+    id: "booking_intent",
+    re: /\b(?:book(?:ing)?|reserve|schedule|want\s+to\s+book|interested\s+in|looking\s+for|inquir(?:e|ing)\s+about)\b.{0,35}\b(?:shoot|session|photographer|photography|portraits?|maternity|newborn|toddler|family|wedding|event|headshots?)\b/i,
+    score: 4,
     intent: "session_inquiry",
-    intentWeight: 2,
+    intentWeight: 3,
   },
   {
-    id: "bank_ref",
-    re: /\b(fidelity|5601662438)\b|\[Bank Transfer Receipt/i,
+    id: "studio_bank_ref",
+    re: /\b(?:5601662438|lamsparks\s+photography|fidelity\s+bank)\b|\[Bank Transfer Receipt/i,
     score: 4,
     intent: "deposit_submission",
     intentWeight: 7,
   },
-  // Medium evidence (needs company or active thread)
   {
-    id: "photo_soft",
-    re: /\b(weddings?|shoot|session|gallery|outfits?|backdrop|coverage|family\s+pictures?|toddler\s+shoot|birthday\s+shoot)\b/i,
-    score: 2,
+    id: "abuja_shoot",
+    re: /\b(?:abuja)\b.{0,25}\b(?:shoot|session|photographer|photography|portrait)\b|\b(?:shoot|session|portrait)\b.{0,25}\b(?:abuja)\b/i,
+    score: 3,
     intent: "session_inquiry",
-    intentWeight: 1,
+    intentWeight: 2,
   },
+  // Weak commercial signals (only classify as business when combined with strong photography intent above)
+  { id: "price", re: /\b(how\s+much|price|pricing|cost|rates?|packages?|quote)\b/i, score: 1, intent: "price_question", intentWeight: 4 },
   {
     id: "payment_words",
-    re: /\b(deposit|proof\s+of\s+payment|payment\s+proof|i\s+(?:have\s+|just\s+)?(?:paid|transferred|sent\s+(?:the\s+)?(?:money|transfer)))\b/i,
-    score: 2,
+    re: /\b(deposit|proof\s+of\s+payment|payment\s+proof|bank\s+transfer)\b/i,
+    score: 1,
     intent: "deposit_submission",
     intentWeight: 5,
   },
   {
+    id: "reschedule",
+    re: /\b(re-?schedule|postpone|change\s+(?:the\s+)?(?:shoot|session|booking)\s+date)\b/i,
+    score: 1,
+    intent: "rescheduling",
+    intentWeight: 5,
+  },
+  { id: "availability", re: /\b(availability|open\s+slots?)\b/i, score: 1, intent: "availability", intentWeight: 4 },
+  { id: "location", re: /\b(where\s+(?:is|are)\s+(?:your\s+)?studio|your\s+(?:studio\s+address|location\s+in\s+abuja))\b/i, score: 1, intent: "location", intentWeight: 4 },
+  {
     id: "referral",
     re: /\b(referred|recommended\s+you|told\s+me\s+about\s+you|gave\s+me\s+your\s+number)\b/i,
-    score: 2,
+    score: 1,
     intent: "referral",
     intentWeight: 4,
   },
-  // Weak evidence: only counts with photography terms or live thread
-  { id: "price", re: /\b(how\s+much|price|pricing|cost|rates?|packages?|quote)\b/i, score: 1, intent: "price_question", intentWeight: 4 },
-  { id: "reschedule", re: /\b(re-?schedule|postpone|change\s+(?:the\s+)?date|another\s+day|different\s+date)\b/i, score: 1, intent: "rescheduling", intentWeight: 5 },
-  { id: "availability", re: /\b(available|availability|open\s+slots?)\b/i, score: 1, intent: "availability", intentWeight: 4 },
-  { id: "location", re: /\b(where\s+(?:is|are)\s+(?:you|your\s+studio)|your\s+(?:studio|location|address))\b/i, score: 1, intent: "location", intentWeight: 4 },
   {
     id: "complaint",
-    re: /\b(unhappy|disappointed|still\s+waiting|photos?\s+(?:is|are)\s+late|delay(?:ed)?|not\s+what\s+i\s+(?:asked|expected))\b/i,
+    re: /\b(unhappy|disappointed|still\s+waiting|photos?\s+(?:is|are)\s+late|delayed?)\b/i,
     score: 1,
     intent: "complaint",
     intentWeight: 6,
   },
-  // Negative / Personal evidence
-  { id: "family", re: /\b(mom|mum|dad|babe|darling|sweetheart|bro|sis|aunty|uncle|cousin)\b/i, score: -2 },
+  // Strong Negative / Personal / Shopping / Vendor evidence
+  { id: "family", re: /\b(mom|mum|dad|babe|sweetheart|darling|honey|my\s+love|bro|bros|sis|sister|brother|aunty|uncle|cousin|bestie)\b/i, score: -3 },
   {
     id: "daily_life",
-    re: /\b(dinner|lunch|groceries|church|gym|airtime|send\s+me\s+credit|are\s+you\s+home|where\s+are\s+you|call\s+me|am\s+in\s+\w+)\b/i,
-    score: -2,
+    re: /\b(dinner|lunch|breakfast|groceries|church|pastor|gym|airtime|data\s+sub|send\s+me\s+(?:credit|momo|2k)|urgent\s+2k|are\s+you\s+home|where\s+are\s+you|call\s+me|am\s+in\s+\w+|see\s+you\s+later|how\s+far|idk\s+yet|yass+|abi)\b/i,
+    score: -3,
   },
-  { id: "vendor_noise", re: /\b(declutter|for\s+sale|discount\s+code|promo\s+code)\b/i, score: -2 },
+  {
+    id: "vendor_or_spam",
+    re: /chat\.whatsapp\.com\/|\b(declutter|thrift|preloved|boxers?|condoms?|for\s+sale|selling|waybill|dispatch|delivery\s+rider|same\s+price|discount\s+code|promo\s+code|pay\s+it\s+no\s+mind|automated\s+repl(?:y|ies)|please\s+help\s+(?:me\s+)?repost|join\s+my\s+whatsapp)\b/i,
+    score: -4,
+  },
 ];
 
-const OTP_RE = /\b(otp|verification\s+code|one-?time\s+password|security\s+code|login\s+attempt)\b/i;
+const OTP_RE = /\b(otp|verification\s+code|one-?time\s+password|security\s+code|login\s+attempt|credit\s+alert|debit\s+alert|avail\s*bal)\b/i;
+const ATTACHMENT_ONLY_RE =
+  /^\[(?:Voice\s*\/\s*Audio\s*Note|Video\s*Attachment|Image\s*Attachment|Image\s*Receipt\s*Attached|Media\s*\/\s*Photo\s*Attachment|Document\s*Attachment|Sticker|Location\s*Shared)\]$/i;
+const HARD_DISQUALIFIER_RE =
+  /chat\.whatsapp\.com\/|\b(declutter|boxers?|condoms?|thrift|preloved|pay\s+it\s+no\s+mind|automated\s+repl(?:y|ies)|please\s+help\s+(?:me\s+)?repost|join\s+my\s+whatsapp)\b/i;
 const CLOSER_RE =
-  /^(?:ok(?:ay)?|k+|kk|oky|noted|thanks?(?:\s+(?:you|u))?|thank\s+(?:you|u)|tnks|tnx|thx|thanx|alright|cool|nice|great|amen|got\s+it|will\s+do|i\s+am\s+(?:so\s+)?grateful|grateful|explain\s+more|tell\s+me\s+more|ok\s+cool|okay\s+cool|hi|hello|hey+|hii+|good\s+(?:morning|afternoon|evening|night))[\s!.,\u{1F44C}\u{1F44D}\u{1F64F}\u2764\u2728\u{1F60A}\u{1F5A4}]*$/iu;
-const ANSWER_RE = /^(?:yes|yeah|yep|sure|no|nope|nah)[\s!.,]*$/i;
+  /^(?:ok(?:ay)?|k+|kk|oky|noted|noted\s+with\s+thanks|thanks?(?:\s+(?:you|u))?|thank\s+(?:you|u)|tnk\s+u|tnks|tnx|thx|thanx|alright|cool|nice|great|amen|got\s+it|will\s+do|i\s+am\s+(?:so\s+)?grateful|grateful|explain\s+more|tell\s+me\s+more|ok\s+cool|okay\s+cool|ok\s+no\s+problem|no\s+problem|never\s+mind|pay\s+it\s+no\s+mind|sorry|nothing|idk\s+yet|yh\s+you\s+can|hmmm+|yass+|lol|lmao|haha+|hahaha+|hi|hello|hey+|hii+|good\s+(?:morning|afternoon|evening|night))[\s!.,\u{1F44C}\u{1F44D}\u{1F64F}\u2764\u2728\u{1F60A}\u{1F5A4}\u{1F602}]*$/iu;
+const ANSWER_RE = /^(?:yes|yeah|yep|sure|no|nope|nah|abi)[\s!.,]*$/i;
 
 export function assess(
   text: string,
-  ctx: { threadActive: boolean },
+  ctx: { threadActive: boolean; isVerifiedClient?: boolean },
   th = { business: ASSISTANT_CONFIG.businessScore, personal: ASSISTANT_CONFIG.personalScore }
 ): Assessment {
+  const normalized = text.replace(/\s+/g, " ").trim();
   const base = { intentScores: {} as Partial<Record<Intent, number>>, signals: [] as string[], usedAI: false };
 
-  if (OTP_RE.test(text)) {
+  if (!normalized || OTP_RE.test(normalized)) {
     return { ...base, verdict: "automated", score: 0, confidence: 0.99, intent: null, ack: null };
   }
 
-  const ack = !/[a-z0-9]/i.test(text) || CLOSER_RE.test(text) ? "closer" : ANSWER_RE.test(text) ? "answer" : null;
+  // Raw media placeholders (voice note / video / sticker / image with no caption) or bare numbers ("6500") are NEVER new leads
+  if (ATTACHMENT_ONLY_RE.test(normalized) || /^\d{1,7}$/.test(normalized)) {
+    return { ...base, verdict: "personal", score: -2, confidence: 0.96, intent: null, ack: "closer" };
+  }
+
+  if (HARD_DISQUALIFIER_RE.test(normalized) && !/\b(lamsparks|osemene)\b/i.test(normalized)) {
+    return { ...base, verdict: "personal", score: -4, confidence: 0.97, intent: null, ack: null };
+  }
+
+  const ack = !/[a-z0-9]/i.test(normalized) || CLOSER_RE.test(normalized) ? "closer" : ANSWER_RE.test(normalized) ? "answer" : null;
   if (ack) {
-    return { ...base, verdict: "personal", score: 0, confidence: 0.9, intent: null, ack };
+    return { ...base, verdict: "personal", score: 0, confidence: 0.92, intent: null, ack };
   }
 
   let score = 0;
   for (const r of RULES) {
-    if (!r.re.test(text)) continue;
+    if (!r.re.test(normalized)) continue;
     score += r.score;
     base.signals.push(r.id);
     if (r.intent) base.intentScores[r.intent] = (base.intentScores[r.intent] ?? 0) + (r.intentWeight ?? 1);
   }
-  if (ctx.threadActive) {
-    score += 2;
-    base.signals.push("active_thread");
+  if (ctx.threadActive && ctx.isVerifiedClient) {
+    score += 1;
+    base.signals.push("verified_active_thread");
   }
 
   const ranked = Object.entries(base.intentScores).sort((a, b) => (b[1] as number) - (a[1] as number));
   const intent = (ranked[0]?.[0] as Intent | undefined) ?? null;
 
   if (score >= th.business) {
-    return { ...base, verdict: "business", score, confidence: Math.min(0.97, 0.6 + score * 0.07), intent, ack: null };
+    return { ...base, verdict: "business", score, confidence: Math.min(0.97, 0.65 + score * 0.06), intent, ack: null };
   }
   if (score <= th.personal) {
-    return { ...base, verdict: "personal", score, confidence: Math.min(0.95, 0.7 + -score * 0.05), intent: null, ack: null };
+    return { ...base, verdict: "personal", score, confidence: Math.min(0.95, 0.72 + -score * 0.05), intent: null, ack: null };
   }
   return { ...base, verdict: "uncertain", score, confidence: 0.5, intent, ack: null };
 }
@@ -421,8 +446,12 @@ export async function handleInboundMessage(input: InboundInput, opts: AssistantO
   }
 
   const threadActive = !!state.lastBusinessAt && now - state.lastBusinessAt < cfg.threadTtlMs;
-  trace.push(`thread_active=${threadActive}`);
-  let a = assess(text, { threadActive }, { business: cfg.businessScore, personal: cfg.personalScore });
+  trace.push(`thread_active=${threadActive},verified=${Boolean(input.isVerifiedClient)}`);
+  let a = assess(
+    text,
+    { threadActive, isVerifiedClient: Boolean(input.isVerifiedClient) },
+    { business: cfg.businessScore, personal: cfg.personalScore }
+  );
   trace.push(`rules: score=${a.score} signals=[${a.signals.join(",")}] verdict=${a.verdict}`);
 
   if (a.verdict === "automated") {
@@ -517,11 +546,39 @@ export async function handleInboundMessage(input: InboundInput, opts: AssistantO
   });
 }
 
-export const ASSISTANT_FIXTURES: Array<{ text: string; thread: boolean; verdict: Verdict; intent?: Intent }> = [
+/**
+ * Heavy Business-Only Gate for Inbound Channels (WhatsApp Baileys, Instagram Direct, Webhooks, Simulator).
+ * Ensures ZERO personal/vendor/chit-chat/empty-media messages ever create Client or Conversation records.
+ */
+export async function evaluateInboxEligibility(
+  input: InboundInput,
+  opts: AssistantOptions = {}
+): Promise<{ allowIntoInbox: boolean; decision: Decision }> {
+  const decision = await handleInboundMessage(input, opts);
+
+  // Verified booking / photography clients remain allowed in their active thread
+  if (input.isVerifiedClient) {
+    return { allowIntoInbox: true, decision };
+  }
+
+  // New / unverified contacts MUST pass high-confidence photography business triage
+  const minConf = opts.autoReplyMinConfidence ?? ASSISTANT_CONFIG.inboxEntryMinConfidence;
+  const allowIntoInbox =
+    decision.assessment?.verdict === "business" && decision.confidence >= minConf;
+
+  return { allowIntoInbox, decision };
+}
+
+export const ASSISTANT_FIXTURES: Array<{ text: string; thread: boolean; verified?: boolean; verdict: Verdict; intent?: Intent }> = [
   { text: "Hello, how much is a maternity shoot?", thread: false, verdict: "business", intent: "price_question" },
-  { text: "Hi I paid the deposit for my shoot, sending screenshot", thread: false, verdict: "business", intent: "deposit_submission" },
+  { text: "Hi I paid the deposit for my photoshoot, sending Fidelity Bank receipt", thread: false, verdict: "business", intent: "deposit_submission" },
   { text: "how much", thread: false, verdict: "uncertain" },
-  { text: "how much", thread: true, verdict: "business", intent: "price_question" },
+  { text: "6500", thread: false, verdict: "personal" },
+  { text: "[Voice / Audio Note]", thread: false, verdict: "personal" },
+  { text: "For Condom Boxers", thread: false, verdict: "personal" },
+  { text: "Sorry it's an automated reply. Pay it no mind", thread: false, verdict: "personal" },
+  { text: "Okay\nCool", thread: false, verdict: "personal" },
+  { text: "how much", thread: true, verified: true, verdict: "uncertain" },
   { text: "can we reschedule dinner tonight?", thread: false, verdict: "personal" },
   { text: "Am in Benin", thread: false, verdict: "personal" },
   { text: "Hi dear, how's your day", thread: false, verdict: "personal" },
@@ -531,7 +588,7 @@ export const ASSISTANT_FIXTURES: Array<{ text: string; thread: boolean; verdict:
 
 export function runFixtures() {
   return ASSISTANT_FIXTURES.map((f) => {
-    const a = assess(f.text, { threadActive: f.thread });
+    const a = assess(f.text, { threadActive: f.thread, isVerifiedClient: f.verified });
     return { ...f, got: a.verdict, gotIntent: a.intent, pass: a.verdict === f.verdict && (!f.intent || a.intent === f.intent) };
   });
 }

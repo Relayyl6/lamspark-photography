@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
-import { triageInboundMessage } from "@/lib/ai/service";
+import { evaluateInboxEligibility } from "@/lib/ai/studio-assistant";
 
 const sql = neon(process.env.DATABASE_URL!);
 
@@ -44,53 +44,90 @@ export async function POST(req: NextRequest) {
             continue;
           }
 
-          // Find or create conversation in Neon DB
-          let convs = await sql`
-            SELECT id FROM conversation
-            WHERE client_id IN (SELECT id FROM client WHERE phone LIKE ${'%' + fromPhone + '%'})
-            LIMIT 1
-          `;
+          const phoneE164 = `+${String(fromPhone).replace(/^\+/, "")}`;
+          const existingClient = await sql.query(
+            `SELECT c.id,
+               EXISTS(SELECT 1 FROM enquiry e WHERE e.client_id = c.id) AS has_enquiry
+             FROM client c
+             WHERE c.whatsapp_e164 = $1
+             LIMIT 1`,
+            [phoneE164]
+          );
 
-          let convId = convs[0]?.id;
+          const clientIdExisting: string | null = existingClient[0]?.id || null;
+          let convId: string | null = null;
+          let isVerifiedStudioClient = Boolean(existingClient[0]?.has_enquiry);
+
+          if (clientIdExisting) {
+            const convRows = await sql.query(
+              `SELECT cv.id,
+                 EXISTS(
+                   SELECT 1 FROM message m2
+                   WHERE m2.conversation_id = cv.id
+                     AND m2.direction = 'inbound'
+                     AND m2.is_business = true
+                     AND m2.category = 'business'
+                 ) AS has_biz_msg
+               FROM conversation cv
+               WHERE cv.client_id = $1 AND cv.channel = 'whatsapp'
+               LIMIT 1`,
+              [clientIdExisting]
+            );
+            convId = convRows[0]?.id || null;
+            if (convRows[0]?.has_biz_msg) isVerifiedStudioClient = true;
+          }
+
+          let decisionReason = "Verified studio client thread.";
+          let intentLabel = "session_inquiry";
+          if (!isVerifiedStudioClient) {
+            const { allowIntoInbox, decision } = await evaluateInboxEligibility({
+              text: textBody.trim(),
+              clientName: profileName,
+              history: [],
+              state: { mode: "bot", botReplyTimes: [] },
+              isVerifiedClient: false,
+            });
+            if (!allowIntoInbox) {
+              continue;
+            }
+            intentLabel = decision.intent || "session_inquiry";
+            decisionReason = decision.reply ? `${decision.reason} | Draft: ${decision.reply}` : decision.reason;
+          }
+
+          let clientId = clientIdExisting;
+          if (!clientId) {
+            const clientRes = await sql.query(
+              `INSERT INTO client (id, name, whatsapp_e164, source_first, messaging_consent, created_at, updated_at)
+               VALUES (gen_random_uuid(), $1, $2, 'whatsapp_cloud', true, NOW(), NOW())
+               RETURNING id`,
+              [profileName, phoneE164]
+            );
+            clientId = clientRes[0].id;
+          }
 
           if (!convId) {
-            // Create client first if not exists
-            const clientRes = await sql`
-              INSERT INTO client (id, name, phone, created_at, updated_at)
-              VALUES (gen_random_uuid(), ${profileName}, ${'+' + fromPhone}, NOW(), NOW())
-              RETURNING id
-            `;
-            const clientId = clientRes[0].id;
-
-            // Create conversation
-            const convRes = await sql`
-              INSERT INTO conversation (id, client_id, channel, state, created_at, updated_at)
-              VALUES (gen_random_uuid(), ${clientId}, 'whatsapp', 'ai', NOW(), NOW())
-              RETURNING id
-            `;
+            const convRes = await sql.query(
+              `INSERT INTO conversation (id, client_id, channel, state, last_inbound_at, created_at, updated_at)
+               VALUES (gen_random_uuid(), $1, 'whatsapp', 'bot', NOW(), NOW(), NOW())
+               RETURNING id`,
+              [clientId]
+            );
             convId = convRes[0].id;
           }
 
-          // Insert inbound message
-          await sql`
-            INSERT INTO message (
-              id, conversation_id, direction, body, sent_by, status, created_at, updated_at
-            )
-            VALUES (
-              gen_random_uuid(), ${convId}, 'inbound', ${textBody}, ${profileName}, 'delivered', NOW(), NOW()
-            )
-          `;
+          await sql.query(
+            `INSERT INTO message (
+              id, conversation_id, direction, body, status, ai_label, ai_draft, category, is_business, created_at, updated_at
+            ) VALUES (
+              gen_random_uuid(), $1, 'inbound', $2, 'delivered', $3, $4, 'business', true, NOW(), NOW()
+            )`,
+            [convId, textBody.trim(), intentLabel, decisionReason]
+          );
 
-          // Update conversation timestamp
-          await sql`
-            UPDATE conversation
-            SET updated_at = NOW()
-            WHERE id = ${convId}
-          `;
-
-          // AI triage
-          const triage = triageInboundMessage(textBody);
-          console.log(`[WhatsApp Webhook] Ingested message from ${fromPhone} to conv ${convId}. AI label: ${triage.label}`);
+          await sql.query(
+            `UPDATE conversation SET last_inbound_at = NOW(), updated_at = NOW() WHERE id = $1`,
+            [convId]
+          );
         }
       }
     }

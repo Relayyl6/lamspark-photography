@@ -28,6 +28,7 @@ import {
   Key,
   Wifi,
   WifiOff,
+  Trash2,
 } from "lucide-react";
 import { WhatsAppStatusStrip, type WhatsAppClientStatus } from "./WhatsAppStatusStrip";
 
@@ -99,9 +100,8 @@ export function HumanInbox() {
     setMounted(true);
   }, []);
 
-  // Channel & Triage filters (default to "all" so new WhatsApp/IG messages never hide behind Personal filter)
+  // Channel filter (Business-only inbox shield enforces only verified studio leads enter)
   const [channelFilter, setChannelFilter] = useState<"all" | "whatsapp" | "instagram">("all");
-  const [triageFilter, setTriageFilter] = useState<"all" | "business" | "personal">("all");
   const [activeHostOnly, setActiveHostOnly] = useState<boolean>(true);
 
   // Device Link Modal State (Baileys & IG Direct)
@@ -465,12 +465,19 @@ export function HumanInbox() {
         }),
       });
 
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
-        setStatusMessage(`Simulated ${simChannel.toUpperCase()} message ingested into database!`);
-        setTimeout(() => setStatusMessage(null), 4000);
-        setShowSimModal(false);
-        setSimText("");
-        await loadInbox();
+        if (json.blocked) {
+          setStatusMessage(`Blocked by Business-Only Shield: ${json.reason}`);
+          setTimeout(() => setStatusMessage(null), 6000);
+          setShowSimModal(false);
+        } else {
+          setStatusMessage(`Studio lead ingested into Business Inbox!`);
+          setTimeout(() => setStatusMessage(null), 4000);
+          setShowSimModal(false);
+          setSimText("");
+          await loadInbox();
+        }
       }
     } catch (err) {
       console.error("Simulation error:", err);
@@ -479,7 +486,25 @@ export function HumanInbox() {
     }
   }
 
+  async function handleDismissThread(conv: ConversationItem) {
+    if (!confirm(`Remove thread with ${conv.clientName} from Studio Inbox?`)) return;
+    try {
+      const res = await fetch(`/api/admin/inbox?id=${encodeURIComponent(conv.id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setStatusMessage(`Removed ${conv.clientName} from Studio Inbox.`);
+        setTimeout(() => setStatusMessage(null), 3000);
+        if (selectedConvId === conv.id) setSelectedConvId("");
+        await loadInbox();
+      }
+    } catch (err) {
+      console.error("Dismiss thread error:", err);
+    }
+  }
+
   const hostFilteredConversations = conversations.filter((conv) => {
+    if (isConversationPersonal(conv)) return false;
     if (activeHostOnly && waStatus.state === "connected" && waStatus.user?.phone) {
       const cleanActive = waStatus.user.phone.replace(/\D/g, "");
       const convHost = conv.hostAccount?.replace(/\D/g, "");
@@ -492,9 +517,6 @@ export function HumanInbox() {
 
   const filteredConversations = hostFilteredConversations.filter((conv) => {
     if (channelFilter !== "all" && conv.channel?.toLowerCase() !== channelFilter) return false;
-    const isPersonal = isConversationPersonal(conv);
-    if (triageFilter === "business" && isPersonal) return false;
-    if (triageFilter === "personal" && !isPersonal) return false;
     return true;
   });
 
@@ -674,35 +696,13 @@ export function HumanInbox() {
               </button>
             </div>
 
-            {/* Smart AI Triage Filter (Business Inquiries vs. Personal Filtered) */}
-            <div className="flex items-center gap-1 p-1 bg-warm-white rounded-lg border border-line text-[11px] font-body">
-              <button
-                type="button"
-                onClick={() => setTriageFilter("business")}
-                className={`flex-1 py-1 rounded text-center transition-all ${
-                  triageFilter === "business" ? "bg-gold text-deep font-bold shadow-xs" : "text-muted hover:text-deep"
-                }`}
-              >
-                Studio Leads
-              </button>
-              <button
-                type="button"
-                onClick={() => setTriageFilter("all")}
-                className={`flex-1 py-1 rounded text-center font-medium transition-all ${
-                  triageFilter === "all" ? "bg-deep text-warm-white shadow-xs" : "text-muted hover:text-deep"
-                }`}
-              >
-                All Chats
-              </button>
-              <button
-                type="button"
-                onClick={() => setTriageFilter("personal")}
-                className={`flex-1 py-1 rounded text-center font-medium transition-all ${
-                  triageFilter === "personal" ? "bg-amber-100 text-amber-900 border border-amber-300 shadow-xs" : "text-muted hover:text-deep"
-                }`}
-              >
-                Personal / Filtered
-              </button>
+            {/* Strict Business-Only Privacy Shield Banner */}
+            <div className="flex items-center justify-between gap-2 px-2.5 py-2 bg-emerald-50/80 rounded-lg border border-emerald-200 text-[11px] font-body text-emerald-900">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Business-Only Shield Active</span>
+              </div>
+              <span className="text-[10px] text-emerald-700 font-mono">Personal Excluded</span>
             </div>
 
             {/* Studio Line Isolation Status */}
@@ -727,9 +727,7 @@ export function HumanInbox() {
                     {conversations.length === 0 ? "No conversations yet" : "No chats match this filter"}
                   </p>
                   <p className="text-[11px] text-brown/70 leading-relaxed">
-                    {triageFilter === "business"
-                      ? "No studio booking leads right now. Non-photography chats are isolated under Personal / Filtered or All Chats."
-                      : "Live client inquiries sent to WhatsApp (+234 813 084 7299) or Instagram Direct will appear here."}
+                    Only verified LamSparks photography inquiries &amp; booked client messages enter here. Personal &amp; vendor chats are filtered out automatically.
                   </p>
                 </div>
               ) : (
@@ -823,21 +821,31 @@ export function HumanInbox() {
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleToggleState(activeConv)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all border ${
-                    activeConv.state === "human" || activeConv.state === "paused"
-                      ? "bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200"
-                      : "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
-                  }`}
-                >
-                  {activeConv.state === "paused"
-                    ? "Opted Out / Paused (Click to Resume AI)"
-                    : activeConv.state === "human"
-                    ? "✓ Human Active (Click to Resume AI)"
-                    : "Take Over Conversation"}
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleState(activeConv)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all border ${
+                      activeConv.state === "human" || activeConv.state === "paused"
+                        ? "bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200"
+                        : "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                    }`}
+                  >
+                    {activeConv.state === "paused"
+                      ? "Opted Out / Paused (Click to Resume AI)"
+                      : activeConv.state === "human"
+                      ? "✓ Human Active (Click to Resume AI)"
+                      : "Take Over Conversation"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDismissThread(activeConv)}
+                    className="p-1.5 rounded-full border border-line text-muted hover:text-rose-600 hover:border-rose-300 hover:bg-rose-50 transition-colors"
+                    title="Dismiss / Remove thread from Inbox"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
 
               {/* Messages Timeline (flex-col-reverse anchors scroll natively at bottom from first paint) */}
