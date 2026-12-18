@@ -3,29 +3,19 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { HeroWheelEditor } from "./HeroWheelEditor";
 import { CuratedCollectionsEditor } from "./CuratedCollectionsEditor";
+import { ContactGalleryEditor } from "./ContactGalleryEditor";
 import {
   FileText,
   Save,
   Check,
   Loader2,
-  Sparkles,
-  MapPin,
-  Clock,
-  Phone,
-  Mail,
-  MessageCircle,
   Quote,
   Plus,
   Trash2,
   Layers,
-  Image as ImageIcon,
-  HelpCircle,
-  BarChart3,
-  Camera,
-  BookOpen,
-  UploadCloud,
   Grid,
   RefreshCw,
+  Camera,
 } from "lucide-react";
 
 interface ContentField {
@@ -54,13 +44,6 @@ const CONTENT_SCHEMA: ContentField[] = [
     label: "Hero Subtitle Description",
     section: "Homepage Hero",
     description: "Short introductory editorial statement under title",
-    isTextarea: true,
-  },
-  {
-    key: "about_quote",
-    label: "Osemene's Signature Philosophy Quote",
-    section: "About & Philosophy",
-    description: "Featured quote displayed across About and Atelier pages",
     isTextarea: true,
   },
   {
@@ -101,78 +84,7 @@ const CONTENT_SCHEMA: ContentField[] = [
   },
 ];
 
-type SubTab = "general" | "wheel" | "collections" | "testimonials" | "stories" | "faqs" | "stats" | "perspectives";
-
-function ImageUploadField({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (url: string) => void;
-}) {
-  const [isUploading, setIsUploading] = useState(false);
-
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setIsUploading(true);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("partition", "public");
-
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-      const uploadedUrl = data.url || data.storageKey;
-      if (uploadedUrl) {
-        onChange(uploadedUrl);
-      } else {
-        alert(data.error || "Upload failed");
-      }
-    } catch (err: any) {
-      console.error("Upload error:", err);
-      alert("Failed to upload: " + err.message);
-    } finally {
-      setIsUploading(false);
-    }
-  }
-
-  return (
-    <div>
-      <label className="text-[10px] uppercase text-muted font-semibold block mb-1">{label}</label>
-      <div className="flex items-center gap-2">
-        <input
-          type="text"
-          value={value || ""}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="/images/... or https://..."
-          className="flex-1 px-2.5 py-1.5 rounded-lg border border-line bg-warm-white text-xs font-mono text-deep outline-none focus:border-gold"
-        />
-        <label className="cursor-pointer shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cream hover:bg-gold/20 border border-line text-xs font-body font-semibold text-deep transition-all shadow-2xs hover:border-gold">
-          {isUploading ? (
-            <Loader2 className="w-3.5 h-3.5 text-gold animate-spin" />
-          ) : (
-            <UploadCloud className="w-3.5 h-3.5 text-gold" />
-          )}
-          <span>{isUploading ? "Uploading..." : "Upload"}</span>
-          <input
-            type="file"
-            accept="image/*"
-            disabled={isUploading}
-            onChange={handleFileChange}
-            className="hidden"
-          />
-        </label>
-      </div>
-    </div>
-  );
-}
+type SubTab = "general" | "wheel" | "collections" | "contact" | "testimonials";
 
 export function SiteContentEditor() {
   const [activeSubTab, setActiveSubTab] = useState<SubTab>("general");
@@ -186,10 +98,6 @@ export function SiteContentEditor() {
   const [testimonials, setTestimonials] = useState<any[]>([]);
   const [pendingReviews, setPendingReviews] = useState<any[]>([]);
   const [portfolioPhotos, setPortfolioPhotos] = useState<Array<{ id: string; src: string; caption?: string; category?: string }>>([]);
-  const [stories, setStories] = useState<any[]>([]);
-  const [faqs, setFaqs] = useState<any[]>([]);
-  const [stats, setStats] = useState<any[]>([]);
-  const [perspectives, setPerspectives] = useState<any[]>([]);
 
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -212,12 +120,6 @@ export function SiteContentEditor() {
         setContentValues(data.content);
         if (Array.isArray(data.content.hero_wheel_cards)) setWheelCards(data.content.hero_wheel_cards);
         if (Array.isArray(data.content.site_testimonials)) setTestimonials(data.content.site_testimonials);
-        if (Array.isArray(data.content.site_stories)) setStories(data.content.site_stories);
-        if (Array.isArray(data.content.site_faqs)) setFaqs(data.content.site_faqs);
-        if (Array.isArray(data.content.about_stats)) {
-          setStats(data.content.about_stats);
-        }
-        if (Array.isArray(data.content.camera_perspectives)) setPerspectives(data.content.camera_perspectives);
       }
     } catch (err: any) {
       console.error("Failed to load content:", err);
@@ -308,11 +210,8 @@ export function SiteContentEditor() {
           { id: "general", label: "General Copy & Info", icon: FileText },
           { id: "wheel", label: "Hero 3D Wheel", icon: Layers },
           { id: "collections", label: "Curated Collections", icon: Grid },
+          { id: "contact", label: "Contact Photos", icon: Camera },
           { id: "testimonials", label: "Testimonials & Reviews", icon: Quote },
-          { id: "stories", label: "Session Stories", icon: BookOpen },
-          { id: "faqs", label: "FAQs", icon: HelpCircle },
-          { id: "stats", label: "About Stats", icon: BarChart3 },
-          { id: "perspectives", label: "Camera Perspectives", icon: Camera },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeSubTab === tab.id;
@@ -466,6 +365,24 @@ export function SiteContentEditor() {
                   ...prev,
                   curated_collections: updatedCards,
                   curated_collections_meta: updatedMeta,
+                }))
+              }
+            />
+          )}
+
+          {/* TAB 2C: Contact Screen Photos */}
+          {activeSubTab === "contact" && (
+            <ContactGalleryEditor
+              initialFrames={
+                Array.isArray(contentValues.contact_showcase_photos)
+                  ? contentValues.contact_showcase_photos
+                  : undefined
+              }
+              initialPortfolioPhotos={portfolioPhotos}
+              onSaved={(updatedFrames) =>
+                setContentValues((prev) => ({
+                  ...prev,
+                  contact_showcase_photos: updatedFrames,
                 }))
               }
             />
@@ -704,458 +621,6 @@ export function SiteContentEditor() {
                           setTestimonials(updated);
                         }}
                         className="w-full px-3 py-2 rounded-lg border border-line bg-warm-white text-xs font-serif italic text-deep outline-none focus:border-gold"
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: Session Stories */}
-          {activeSubTab === "stories" && (
-            <div className="bg-warm-white p-5 sm:p-7 rounded-2xl border border-line shadow-sm space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-4">
-                <div>
-                  <h3 className="font-display text-xl text-deep font-semibold">
-                    Living Chronicles &amp; Stories ({stories.length})
-                  </h3>
-                  <p className="text-xs text-muted font-body mt-0.5">
-                    Interactive flip chronicles featured on the /stories page.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const newStory = {
-                        id: `story-${Date.now()}`,
-                        number: String(stories.length + 1).padStart(2, "0"),
-                        title: "New Session Chronicle",
-                        subtitle: "Unhurried Afternoon in Abuja",
-                        sessionType: "Toddler & Children Session",
-                        sessionSlug: "/sessions#toddler",
-                        client: "Abuja Family",
-                        date: "November 2026",
-                        location: "Abuja, Nigeria",
-                        lightDetails: "Soft North Window Skylight",
-                        excerpt: "A calm, unhurried session honoring family connection.",
-                        quote: "A memory we will cherish for generations.",
-                        quoteAuthor: "Client",
-                        studioMood: "Warm, serene, acoustic guitar",
-                        image: "/images/client/weddings_1.jpg",
-                        imageAlt: "Session portrait",
-                        vintageSign: "Abuja Atelier Archive",
-                      };
-                      setStories([...stories, newStory]);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cream border border-line text-xs font-body font-semibold text-deep hover:bg-gold/20"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Story</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => saveItem("site_stories", stories)}
-                    disabled={savingKeys["site_stories"]}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-deep text-warm-white text-xs font-body font-semibold hover:bg-gold hover:text-deep"
-                  >
-                    {savingKeys["site_stories"] ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : savedKeys["site_stories"] ? (
-                      <Check className="w-3.5 h-3.5" />
-                    ) : (
-                      <Save className="w-3.5 h-3.5" />
-                    )}
-                    <span>{savedKeys["site_stories"] ? "Saved to DB" : "Save All Stories"}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                {stories.map((st, idx) => (
-                  <div
-                    key={st.id || idx}
-                    className="p-5 rounded-xl border border-line bg-cream/30 space-y-3 relative"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setStories(stories.filter((_, i) => i !== idx))}
-                      className="absolute top-4 right-4 text-red-500 hover:text-red-700 p-1 rounded-md hover:bg-red-50"
-                      title="Remove story"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      <div>
-                        <label className="text-[10px] uppercase text-muted font-semibold block">Title</label>
-                        <input
-                          type="text"
-                          value={st.title}
-                          onChange={(e) => {
-                            const updated = [...stories];
-                            updated[idx].title = e.target.value;
-                            setStories(updated);
-                          }}
-                          className="w-full px-3 py-1.5 rounded-lg border border-line bg-warm-white text-xs font-semibold text-deep outline-none focus:border-gold"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] uppercase text-muted font-semibold block">Client</label>
-                        <input
-                          type="text"
-                          value={st.client}
-                          onChange={(e) => {
-                            const updated = [...stories];
-                            updated[idx].client = e.target.value;
-                            setStories(updated);
-                          }}
-                          className="w-full px-3 py-1.5 rounded-lg border border-line bg-warm-white text-xs text-deep outline-none focus:border-gold"
-                        />
-                      </div>
-                      <ImageUploadField
-                        label="Story Cover Photo (File or URL)"
-                        value={st.image}
-                        onChange={(newUrl) => {
-                          const updated = [...stories];
-                          updated[idx].image = newUrl;
-                          setStories(updated);
-                        }}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] uppercase text-muted font-semibold block">Excerpt</label>
-                      <textarea
-                        rows={2}
-                        value={st.excerpt}
-                        onChange={(e) => {
-                          const updated = [...stories];
-                          updated[idx].excerpt = e.target.value;
-                          setStories(updated);
-                        }}
-                        className="w-full px-3 py-2 rounded-lg border border-line bg-warm-white text-xs text-deep outline-none focus:border-gold"
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 5: FAQs */}
-          {activeSubTab === "faqs" && (
-            <div className="bg-warm-white p-5 sm:p-7 rounded-2xl border border-line shadow-sm space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-4">
-                <div>
-                  <h3 className="font-display text-xl text-deep font-semibold">
-                    Frequently Asked Questions ({faqs.length})
-                  </h3>
-                  <p className="text-xs text-muted font-body mt-0.5">
-                    Shown in a 2-column grid on the /faq page.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFaqs([...faqs, { q: "New Question?", a: "Clear guidance answer." }]);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cream border border-line text-xs font-body font-semibold text-deep hover:bg-gold/20"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add FAQ</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => saveItem("site_faqs", faqs)}
-                    disabled={savingKeys["site_faqs"]}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-deep text-warm-white text-xs font-body font-semibold hover:bg-gold hover:text-deep"
-                  >
-                    {savingKeys["site_faqs"] ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : savedKeys["site_faqs"] ? (
-                      <Check className="w-3.5 h-3.5" />
-                    ) : (
-                      <Save className="w-3.5 h-3.5" />
-                    )}
-                    <span>{savedKeys["site_faqs"] ? "Saved to DB" : "Save All FAQs"}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                {faqs.map((faq, idx) => (
-                  <div
-                    key={idx}
-                    className="p-4 rounded-xl border border-line bg-cream/30 space-y-2 relative"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setFaqs(faqs.filter((_, i) => i !== idx))}
-                      className="absolute top-3 right-3 text-red-500 hover:text-red-700 p-1 rounded-md hover:bg-red-50"
-                      title="Remove FAQ"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-
-                    <div>
-                      <label className="text-[10px] uppercase text-muted font-semibold block">Question</label>
-                      <input
-                        type="text"
-                        value={faq.q}
-                        onChange={(e) => {
-                          const updated = [...faqs];
-                          updated[idx].q = e.target.value;
-                          setFaqs(updated);
-                        }}
-                        className="w-full px-3 py-1.5 rounded-lg border border-line bg-warm-white text-xs font-semibold text-deep outline-none focus:border-gold"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] uppercase text-muted font-semibold block">Answer</label>
-                      <textarea
-                        rows={2}
-                        value={faq.a}
-                        onChange={(e) => {
-                          const updated = [...faqs];
-                          updated[idx].a = e.target.value;
-                          setFaqs(updated);
-                        }}
-                        className="w-full px-3 py-1.5 rounded-lg border border-line bg-warm-white text-xs text-deep outline-none focus:border-gold"
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 6: About Stats */}
-          {activeSubTab === "stats" && (
-            <div className="bg-warm-white p-5 sm:p-7 rounded-2xl border border-line shadow-sm space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-4">
-                <div>
-                  <h3 className="font-display text-xl text-deep font-semibold">
-                    About Page Statistics ({stats.length})
-                  </h3>
-                  <p className="text-xs text-muted font-body mt-0.5">
-                    Displayed on /about in the "Why Families Trust Us" section.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStats([...stats, { value: "100%", label: "Satisfaction", desc: "Our commitment.", iconName: "Sparkles" }]);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cream border border-line text-xs font-body font-semibold text-deep hover:bg-gold/20"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Stat</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => saveItem("about_stats", stats)}
-                    disabled={savingKeys["about_stats"]}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-deep text-warm-white text-xs font-body font-semibold hover:bg-gold hover:text-deep"
-                  >
-                    {savingKeys["about_stats"] ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : savedKeys["about_stats"] ? (
-                      <Check className="w-3.5 h-3.5" />
-                    ) : (
-                      <Save className="w-3.5 h-3.5" />
-                    )}
-                    <span>{savedKeys["about_stats"] ? "Saved to DB" : "Save All Stats"}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {stats.map((s, idx) => (
-                  <div
-                    key={idx}
-                    className="p-4 rounded-xl border border-line bg-cream/30 space-y-2 relative"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setStats(stats.filter((_, i) => i !== idx))}
-                      className="absolute top-3 right-3 text-red-500 hover:text-red-700 p-1 rounded-md hover:bg-red-50"
-                      title="Remove Stat"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] uppercase text-muted font-semibold block">Stat Value</label>
-                        <input
-                          type="text"
-                          value={s.value}
-                          onChange={(e) => {
-                            const updated = [...stats];
-                            updated[idx].value = e.target.value;
-                            setStats(updated);
-                          }}
-                          className="w-full px-3 py-1.5 rounded-lg border border-line bg-warm-white text-xs font-bold text-deep outline-none focus:border-gold"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] uppercase text-muted font-semibold block">Icon (Clock, Award, Heart, Sparkles)</label>
-                        <input
-                          type="text"
-                          value={s.iconName || "Sparkles"}
-                          onChange={(e) => {
-                            const updated = [...stats];
-                            updated[idx].iconName = e.target.value;
-                            setStats(updated);
-                          }}
-                          className="w-full px-3 py-1.5 rounded-lg border border-line bg-warm-white text-xs text-deep outline-none focus:border-gold"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] uppercase text-muted font-semibold block">Label</label>
-                      <input
-                        type="text"
-                        value={s.label}
-                        onChange={(e) => {
-                          const updated = [...stats];
-                          updated[idx].label = e.target.value;
-                          setStats(updated);
-                        }}
-                        className="w-full px-3 py-1.5 rounded-lg border border-line bg-warm-white text-xs font-semibold text-deep outline-none focus:border-gold"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] uppercase text-muted font-semibold block">Description</label>
-                      <textarea
-                        rows={2}
-                        value={s.desc}
-                        onChange={(e) => {
-                          const updated = [...stats];
-                          updated[idx].desc = e.target.value;
-                          setStats(updated);
-                        }}
-                        className="w-full px-3 py-1.5 rounded-lg border border-line bg-warm-white text-xs text-deep outline-none focus:border-gold"
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 7: Camera Perspectives */}
-          {activeSubTab === "perspectives" && (
-            <div className="bg-warm-white p-5 sm:p-7 rounded-2xl border border-line shadow-sm space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-4">
-                <div>
-                  <h3 className="font-display text-xl text-deep font-semibold">
-                    Camera Perspectives ({perspectives.length})
-                  </h3>
-                  <p className="text-xs text-muted font-body mt-0.5">
-                    Controls lenses and perspectives in the interactive 3D camera CTA showcase.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPerspectives([
-                        ...perspectives,
-                        {
-                          id: `lens-${Date.now()}`,
-                          name: "New Lens Perspective",
-                          lensSpec: "50mm Prime",
-                          description: "Unhurried intimate portraiture.",
-                          tag: "[Reserve Session ↗]",
-                        },
-                      ]);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cream border border-line text-xs font-body font-semibold text-deep hover:bg-gold/20"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Perspective</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => saveItem("camera_perspectives", perspectives)}
-                    disabled={savingKeys["camera_perspectives"]}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-deep text-warm-white text-xs font-body font-semibold hover:bg-gold hover:text-deep"
-                  >
-                    {savingKeys["camera_perspectives"] ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : savedKeys["camera_perspectives"] ? (
-                      <Check className="w-3.5 h-3.5" />
-                    ) : (
-                      <Save className="w-3.5 h-3.5" />
-                    )}
-                    <span>{savedKeys["camera_perspectives"] ? "Saved to DB" : "Save All Perspectives"}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                {perspectives.map((p, idx) => (
-                  <div
-                    key={p.id || idx}
-                    className="p-4 rounded-xl border border-line bg-cream/30 space-y-2 relative"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setPerspectives(perspectives.filter((_, i) => i !== idx))}
-                      className="absolute top-3 right-3 text-red-500 hover:text-red-700 p-1 rounded-md hover:bg-red-50"
-                      title="Remove perspective"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-[10px] uppercase text-muted font-semibold block">Camera / Name</label>
-                        <input
-                          type="text"
-                          value={p.name}
-                          onChange={(e) => {
-                            const updated = [...perspectives];
-                            updated[idx].name = e.target.value;
-                            setPerspectives(updated);
-                          }}
-                          className="w-full px-3 py-1.5 rounded-lg border border-line bg-warm-white text-xs font-semibold text-deep outline-none focus:border-gold"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] uppercase text-muted font-semibold block">Lens Spec</label>
-                        <input
-                          type="text"
-                          value={p.lensSpec}
-                          onChange={(e) => {
-                            const updated = [...perspectives];
-                            updated[idx].lensSpec = e.target.value;
-                            setPerspectives(updated);
-                          }}
-                          className="w-full px-3 py-1.5 rounded-lg border border-line bg-warm-white text-xs text-gold font-mono outline-none focus:border-gold"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] uppercase text-muted font-semibold block">Description</label>
-                      <textarea
-                        rows={2}
-                        value={p.description}
-                        onChange={(e) => {
-                          const updated = [...perspectives];
-                          updated[idx].description = e.target.value;
-                          setPerspectives(updated);
-                        }}
-                        className="w-full px-3 py-1.5 rounded-lg border border-line bg-warm-white text-xs text-deep outline-none focus:border-gold"
                       />
                     </div>
                   </div>

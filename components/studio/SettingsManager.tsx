@@ -29,6 +29,7 @@ import { WhatsAppStatusStrip, type WhatsAppClientStatus } from "./WhatsAppStatus
 import { PolicyAndPricingConfigPanel } from "./PolicyAndPricingConfigPanel";
 import { HeroWheelEditor } from "./HeroWheelEditor";
 import { CuratedCollectionsEditor } from "./CuratedCollectionsEditor";
+import { ContactGalleryEditor } from "./ContactGalleryEditor";
 
 interface SettingsData {
   bankDetails: {
@@ -870,7 +871,10 @@ export function SettingsManager() {
       {/* 7. CURATED COLLECTIONS SHOWCASE CRUD */}
       <CuratedCollectionsEditor />
 
-      {/* 8. FAMILY TIER PRICING, POLICY TOGGLES & TERMS CONFIG */}
+      {/* 8. CONTACT SCREEN PHOTOS */}
+      <ContactGalleryEditor />
+
+      {/* 9. FAMILY TIER PRICING, POLICY TOGGLES & TERMS CONFIG */}
       <PolicyAndPricingConfigPanel />
     </div>
   );

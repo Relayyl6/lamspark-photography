@@ -5,10 +5,7 @@ import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { HeroOverhaulSection } from "@/components/HeroOverhaulSection";
 import { CuratedCollectionsSection } from "@/components/CuratedCollectionsSection";
-import {
-  EditorialTestimonialSection,
-  type TrustStatItem,
-} from "@/components/EditorialTestimonialSection";
+import { EditorialTestimonialSection } from "@/components/EditorialTestimonialSection";
 import { LiveCalendarSection } from "@/components/LiveCalendarSection";
 import type { EditorialTestimonial } from "@/lib/testimonials-data";
 import { neon } from "@neondatabase/serverless";
@@ -49,7 +46,6 @@ async function getHomeData() {
       "hero_subtitle",
       "curated_collections",
       "curated_collections_meta",
-      "about_stats",
       "site_testimonials",
     ];
     const [settingsRows, siteContentRows] = await Promise.all([
@@ -68,11 +64,6 @@ async function getHomeData() {
       }
     }
 
-    const aboutStats: TrustStatItem[] | undefined =
-      Array.isArray(map.about_stats) && map.about_stats.length > 0
-        ? map.about_stats
-        : undefined;
-
     const testimonials: EditorialTestimonial[] | undefined =
       Array.isArray(map.site_testimonials) && map.site_testimonials.length > 0
         ? map.site_testimonials
@@ -87,7 +78,6 @@ async function getHomeData() {
           subtitle: typeof map.hero_subtitle === "string" ? map.hero_subtitle : "",
         },
       },
-      aboutStats,
       testimonials,
       curatedCards: Array.isArray(map.curated_collections) ? map.curated_collections : null,
       curatedMeta:
@@ -99,7 +89,6 @@ async function getHomeData() {
     console.error("[getHomeData error]", e);
     return {
       hero: { cards: null, copy: null },
-      aboutStats: undefined,
       testimonials: undefined,
       curatedCards: null,
       curatedMeta: null,
@@ -149,7 +138,6 @@ export default async function HomePage() {
 
         {/* Full-Screen-Width Editorial Testimonial Carousel with Synced Studio Trust Box */}
         <EditorialTestimonialSection
-          initialStats={homeData.aboutStats}
           initialTestimonials={homeData.testimonials}
         />
       </main>

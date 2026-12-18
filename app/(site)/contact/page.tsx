@@ -30,14 +30,6 @@ interface GalleryFrame {
   alt: string;
 }
 
-const FALLBACK_FRAMES: GalleryFrame[] = [
-  { id: "f1", num: "01", src: "/images/client/corporate_1.webp", alt: "Executive portrait — LamSparks" },
-  { id: "f2", num: "02", src: "/images/client/weddings_3.webp", alt: "Maternity portrait — LamSparks" },
-  { id: "f3", num: "03", src: "/images/client/weddings_1.webp", alt: "Signature editorial portrait — LamSparks" },
-  { id: "f4", num: "04", src: "/images/client/corporate_3.webp", alt: "Family heirloom portrait — LamSparks" },
-  { id: "f5", num: "05", src: "/images/client/events_1.webp", alt: "Celebration story — LamSparks" },
-];
-
 export default function ContactPage() {
   const [content, setContent] = useState<ConciergeContent>({
     phone: "",
@@ -47,7 +39,8 @@ export default function ContactPage() {
     hours: "",
     studioName: "LamSparks Photography",
   });
-  const [frames, setFrames] = useState<GalleryFrame[]>(FALLBACK_FRAMES);
+  const [frames, setFrames] = useState<GalleryFrame[]>([]);
+  const [framesLoaded, setFramesLoaded] = useState(false);
 
   // Form State
   const [name, setName] = useState("");
@@ -57,7 +50,7 @@ export default function ContactPage() {
   const [sentMessage, setSentMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Hydrate strictly from Neon DB (/api/content, /api/config & /api/portfolio)
+  // Hydrate strictly from Neon DB (/api/content & /api/config)
   useEffect(() => {
     Promise.all([
       fetch(`/api/content?_t=${Date.now()}`, { cache: "no-store" })
@@ -78,17 +71,22 @@ export default function ContactPage() {
         studioName: cfg.studioName || "LamSparks Photography",
       });
 
-      const rawPhotos = Array.isArray(c.philosophy_photos) ? c.philosophy_photos : [];
-      if (rawPhotos.length >= 5) {
+      const rawPhotos = Array.isArray(c.contact_showcase_photos)
+        ? c.contact_showcase_photos
+        : Array.isArray(c.philosophy_photos)
+        ? c.philosophy_photos
+        : [];
+      if (rawPhotos.length > 0) {
         setFrames(
           rawPhotos.slice(0, 5).map((p: any, i: number) => ({
             id: String(p.id || i),
-            num: String(i + 1).padStart(2, "0"),
-            src: String(p.src || FALLBACK_FRAMES[i].src),
-            alt: String(p.alt || p.title || FALLBACK_FRAMES[i].alt),
+            num: String(p.num || i + 1).padStart(2, "0"),
+            src: String(p.src || ""),
+            alt: String(p.alt || p.title || "LamSparks Photography Abuja"),
           }))
         );
       }
+      setFramesLoaded(true);
     });
   }, []);
 
@@ -161,75 +159,33 @@ export default function ContactPage() {
 
           {/* DESKTOP (md+): Symmetrical 5-Photo Stepped Showcase on Shared Bottom Baseline */}
           <div className="relative z-10 hidden md:flex items-end justify-center gap-3 lg:gap-5 w-full">
-            {/* 01 - Outer Left (Smallest) */}
-            <div className="w-[15%] shrink-0 space-y-1.5">
-              <span className="block text-[10px] font-mono text-[#141414]/65 tracking-wider">
-                {frames[0].num}
-              </span>
-              <div className="aspect-[3/3.8] w-full overflow-hidden bg-[#ECE6DC]">
-                <img
-                  src={frames[0].src}
-                  alt={frames[0].alt}
-                  className="w-full h-full object-cover transition-transform duration-700 hover:scale-105"
-                />
-              </div>
-            </div>
-
-            {/* 02 - Inner Left (Medium) */}
-            <div className="w-[19%] shrink-0 space-y-1.5">
-              <span className="block text-[10px] font-mono text-[#141414]/65 tracking-wider">
-                {frames[1].num}
-              </span>
-              <div className="aspect-[3/3.9] w-full overflow-hidden bg-[#ECE6DC]">
-                <img
-                  src={frames[1].src}
-                  alt={frames[1].alt}
-                  className="w-full h-full object-cover transition-transform duration-700 hover:scale-105"
-                />
-              </div>
-            </div>
-
-            {/* 03 - Centerpiece (Largest) */}
-            <div className="w-[29%] shrink-0 space-y-1.5">
-              <span className="block text-[10px] font-mono text-[#141414]/75 tracking-wider text-center">
-                {frames[2].num}
-              </span>
-              <div className="aspect-[4/4.3] w-full overflow-hidden bg-[#ECE6DC]">
-                <img
-                  src={frames[2].src}
-                  alt={frames[2].alt}
-                  className="w-full h-full object-cover transition-transform duration-700 hover:scale-105"
-                />
-              </div>
-            </div>
-
-            {/* 04 - Inner Right (Medium) */}
-            <div className="w-[19%] shrink-0 space-y-1.5">
-              <span className="block text-[10px] font-mono text-[#141414]/65 tracking-wider text-right">
-                {frames[3].num}
-              </span>
-              <div className="aspect-[3/3.9] w-full overflow-hidden bg-[#ECE6DC]">
-                <img
-                  src={frames[3].src}
-                  alt={frames[3].alt}
-                  className="w-full h-full object-cover transition-transform duration-700 hover:scale-105"
-                />
-              </div>
-            </div>
-
-            {/* 05 - Outer Right (Smallest) */}
-            <div className="w-[15%] shrink-0 space-y-1.5">
-              <span className="block text-[10px] font-mono text-[#141414]/65 tracking-wider text-right">
-                {frames[4].num}
-              </span>
-              <div className="aspect-[3/3.8] w-full overflow-hidden bg-[#ECE6DC]">
-                <img
-                  src={frames[4].src}
-                  alt={frames[4].alt}
-                  className="w-full h-full object-cover transition-transform duration-700 hover:scale-105"
-                />
-              </div>
-            </div>
+            {[
+              { idx: 0, width: "w-[15%]", aspect: "aspect-[3/3.8]", align: "" },
+              { idx: 1, width: "w-[19%]", aspect: "aspect-[3/3.9]", align: "" },
+              { idx: 2, width: "w-[29%]", aspect: "aspect-[4/4.3]", align: "text-center" },
+              { idx: 3, width: "w-[19%]", aspect: "aspect-[3/3.9]", align: "text-right" },
+              { idx: 4, width: "w-[15%]", aspect: "aspect-[3/3.8]", align: "text-right" },
+            ].map((slot) => {
+              const f = frames[slot.idx];
+              return (
+                <div key={slot.idx} className={`${slot.width} shrink-0 space-y-1.5`}>
+                  <span className={`block text-[10px] font-mono text-[#141414]/65 tracking-wider ${slot.align}`}>
+                    {f?.num || String(slot.idx + 1).padStart(2, "0")}
+                  </span>
+                  <div className={`${slot.aspect} w-full overflow-hidden bg-[#ECE6DC]`}>
+                    {f?.src ? (
+                      <img
+                        src={f.src}
+                        alt={f.alt || "LamSparks Photography Abuja"}
+                        className="w-full h-full object-cover transition-transform duration-700 hover:scale-105"
+                      />
+                    ) : !framesLoaded ? (
+                      <div className="w-full h-full bg-[#EDE7DD] animate-pulse" />
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           {/* MOBILE (< md): Stepped Symmetrical Stack (Center Hero + Paired Tiers) */}
@@ -237,51 +193,63 @@ export default function ContactPage() {
             {/* Hero 03 */}
             <div className="space-y-1">
               <span className="block text-[10px] font-mono text-[#141414]/70 text-center tracking-wider">
-                {frames[2].num}
+                {frames[2]?.num || "03"}
               </span>
               <div className="aspect-[4/4.1] w-full overflow-hidden bg-[#ECE6DC]">
-                <img src={frames[2].src} alt={frames[2].alt} className="w-full h-full object-cover" />
+                {frames[2]?.src ? (
+                  <img src={frames[2].src} alt={frames[2].alt} className="w-full h-full object-cover" />
+                ) : !framesLoaded ? (
+                  <div className="w-full h-full bg-[#EDE7DD] animate-pulse" />
+                ) : null}
               </div>
             </div>
 
             {/* Stepped Tier 02 & 04 */}
             <div className="grid grid-cols-2 gap-3 items-end">
-              <div className="space-y-1">
-                <span className="block text-[10px] font-mono text-[#141414]/65 tracking-wider">
-                  {frames[1].num}
-                </span>
-                <div className="aspect-[3/3.8] w-full overflow-hidden bg-[#ECE6DC]">
-                  <img src={frames[1].src} alt={frames[1].alt} className="w-full h-full object-cover" />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <span className="block text-[10px] font-mono text-[#141414]/65 tracking-wider text-right">
-                  {frames[3].num}
-                </span>
-                <div className="aspect-[3/3.8] w-full overflow-hidden bg-[#ECE6DC]">
-                  <img src={frames[3].src} alt={frames[3].alt} className="w-full h-full object-cover" />
-                </div>
-              </div>
+              {[
+                { idx: 1, align: "" },
+                { idx: 3, align: "text-right" },
+              ].map((slot) => {
+                const f = frames[slot.idx];
+                return (
+                  <div key={slot.idx} className="space-y-1">
+                    <span className={`block text-[10px] font-mono text-[#141414]/65 tracking-wider ${slot.align}`}>
+                      {f?.num || String(slot.idx + 1).padStart(2, "0")}
+                    </span>
+                    <div className="aspect-[3/3.8] w-full overflow-hidden bg-[#ECE6DC]">
+                      {f?.src ? (
+                        <img src={f.src} alt={f.alt} className="w-full h-full object-cover" />
+                      ) : !framesLoaded ? (
+                        <div className="w-full h-full bg-[#EDE7DD] animate-pulse" />
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             {/* Outer Tier 01 & 05 */}
             <div className="grid grid-cols-2 gap-3 items-end px-5">
-              <div className="space-y-1">
-                <span className="block text-[10px] font-mono text-[#141414]/65 tracking-wider">
-                  {frames[0].num}
-                </span>
-                <div className="aspect-[3/3.5] w-full overflow-hidden bg-[#ECE6DC]">
-                  <img src={frames[0].src} alt={frames[0].alt} className="w-full h-full object-cover" />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <span className="block text-[10px] font-mono text-[#141414]/65 tracking-wider text-right">
-                  {frames[4].num}
-                </span>
-                <div className="aspect-[3/3.5] w-full overflow-hidden bg-[#ECE6DC]">
-                  <img src={frames[4].src} alt={frames[4].alt} className="w-full h-full object-cover" />
-                </div>
-              </div>
+              {[
+                { idx: 0, align: "" },
+                { idx: 4, align: "text-right" },
+              ].map((slot) => {
+                const f = frames[slot.idx];
+                return (
+                  <div key={slot.idx} className="space-y-1">
+                    <span className={`block text-[10px] font-mono text-[#141414]/65 tracking-wider ${slot.align}`}>
+                      {f?.num || String(slot.idx + 1).padStart(2, "0")}
+                    </span>
+                    <div className="aspect-[3/3.5] w-full overflow-hidden bg-[#ECE6DC]">
+                      {f?.src ? (
+                        <img src={f.src} alt={f.alt} className="w-full h-full object-cover" />
+                      ) : !framesLoaded ? (
+                        <div className="w-full h-full bg-[#EDE7DD] animate-pulse" />
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </section>

@@ -53,6 +53,13 @@ async function runTests() {
   let passed = 0;
 
   try {
+    // Purge any stale V2 test rows from interrupted prior runs before & after suite
+    await sql.query(`DELETE FROM booking WHERE enquiry_id IN (SELECT id FROM enquiry WHERE reference_code LIKE 'LS-TEST-%')`).catch(() => {});
+    await sql.query(`DELETE FROM email_resend_log WHERE enquiry_id IN (SELECT id FROM enquiry WHERE reference_code LIKE 'LS-TEST-%')`).catch(() => {});
+    await sql.query(`DELETE FROM email_log WHERE enquiry_id IN (SELECT id FROM enquiry WHERE reference_code LIKE 'LS-TEST-%')`).catch(() => {});
+    await sql.query(`DELETE FROM enquiry WHERE reference_code LIKE 'LS-TEST-%'`).catch(() => {});
+    await sql.query(`DELETE FROM client WHERE email = 'v2test@example.com'`).catch(() => {});
+
     await lifecycle.ensureEmailLogTables(sql);
 
     // Test 1: Booked (agreed_to_price) -> Prep & Styling (preparation): exactly 1 deposit_confirmed email
