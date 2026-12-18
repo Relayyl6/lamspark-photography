@@ -163,11 +163,9 @@ export function CuratedCollectionsEditor({
         fetch(`/api/sessions?_t=${Date.now()}`, { cache: "no-store" })
           .then((r) => r.json())
           .catch(() => null),
-        initialPortfolioPhotos && initialPortfolioPhotos.length > 0
-          ? Promise.resolve(null)
-          : fetch(`/api/portfolio?_t=${Date.now()}`, { cache: "no-store" })
-              .then((r) => r.json())
-              .catch(() => null),
+        fetch(`/api/portfolio?_t=${Date.now()}`, { cache: "no-store" })
+          .then((r) => r.json())
+          .catch(() => null),
       ]);
 
       const loadedSessions = Array.isArray(sessionsRes?.sessions) ? sessionsRes.sessions : [];
@@ -191,12 +189,12 @@ export function CuratedCollectionsEditor({
               galleryList.push({
                 id: String(item.id),
                 src: String(item.src),
-                alt: String(item.caption || g.title || ""),
-                caption: String(item.caption || ""),
-                sessionType: String(g.session_type || g.slug || "studio"),
+                alt: String(item.alt || item.caption || g.title || ""),
+                caption: String(item.caption || g.title || ""),
+                sessionType: String(item.sessionType || g.sessionType || g.slug || "studio"),
                 category: String(g.title || "Curated Collection"),
-                slug: String(g.slug || "studio"),
-                eventTypeName: g.title ? String(g.title) : undefined,
+                slug: String(item.slug || g.slug || "studio"),
+                eventTypeName: item.eventTypeName || g.eventTypeName ? String(item.eventTypeName || g.eventTypeName) : undefined,
               });
               if (!seen.has(item.src)) {
                 seen.add(item.src);
@@ -210,7 +208,9 @@ export function CuratedCollectionsEditor({
             }
           }
         }
-        setPortfolioPhotos(flat);
+        if (flat.length > 0) {
+          setPortfolioPhotos(flat);
+        }
       }
       setRawGalleryData(galleryList);
 
