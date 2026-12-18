@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   Save,
   Check,
@@ -13,8 +14,9 @@ import {
   ArrowLeft,
   ArrowRight,
   ExternalLink,
-  Compass,
   Sparkles,
+  Pencil,
+  X,
 } from "lucide-react";
 
 export interface HeroWheelCardItem {
@@ -39,7 +41,6 @@ interface PortfolioPhotoOption {
 }
 
 interface HeroWheelEditorProps {
-  /** Optional externally managed cards (e.g. when embedded in SiteContentEditor) */
   initialCards?: HeroWheelCardItem[];
   initialPortfolioPhotos?: PortfolioPhotoOption[];
   onSaved?: (cards: HeroWheelCardItem[]) => void;
@@ -90,9 +91,9 @@ function CardImageUploadInput({
         value={value || ""}
         onChange={(e) => onChange(e.target.value)}
         placeholder="/images/... or https://..."
-        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-line bg-warm-white text-xs font-mono text-deep outline-none focus:border-gold"
+        className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-line bg-warm-white text-xs font-mono text-deep outline-none focus:border-gold"
       />
-      <label className="cursor-pointer shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cream hover:bg-gold/20 border border-line text-xs font-body font-semibold text-deep transition-all hover:border-gold">
+      <label className="cursor-pointer shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cream hover:bg-gold/20 border border-line text-xs font-body font-semibold text-deep transition-all hover:border-gold">
         {isUploading ? (
           <Loader2 className="w-3.5 h-3.5 text-gold animate-spin" />
         ) : (
@@ -121,12 +122,18 @@ export function HeroWheelEditor({
   const [portfolioPhotos, setPortfolioPhotos] = useState<PortfolioPhotoOption[]>(
     initialPortfolioPhotos || []
   );
-  const [pickerCardIdx, setPickerCardIdx] = useState<number | null>(null);
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [showPortfolioPicker, setShowPortfolioPicker] = useState(false);
   const [loading, setLoading] = useState(!initialCards);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (initialCards && initialCards.length > 0 && !dirty) {
@@ -159,7 +166,7 @@ export function HeroWheelEditor({
 
       if (!initialPortfolioPhotos || initialPortfolioPhotos.length === 0) {
         tasks.push(
-          fetch("/api/portfolio")
+          fetch(`/api/portfolio?_t=${Date.now()}`, { cache: "no-store" })
             .then((r) => r.json())
             .then((d) => {
               if (Array.isArray(d?.galleries)) {
@@ -228,7 +235,8 @@ export function HeroWheelEditor({
       copy.splice(targetIdx, 0, moved);
       return copy;
     });
-    setPickerCardIdx(null);
+    if (editingIdx === idx) setEditingIdx(targetIdx);
+    else if (editingIdx === targetIdx) setEditingIdx(idx);
     setDirty(true);
     setSavedBanner(null);
   }
@@ -243,14 +251,18 @@ export function HeroWheelEditor({
       image: portfolioPhotos[0]?.src || cards[0]?.image || "",
       href: firstSlug ? `/sessions/${firstSlug}` : "/sessions",
     };
+    const nextIdx = cards.length;
     setCards((prev) => [...prev, newCard]);
+    setEditingIdx(nextIdx);
+    setShowPortfolioPicker(false);
     setDirty(true);
     setSavedBanner(null);
   }
 
   function removeCard(idx: number) {
     setCards((prev) => prev.filter((_, i) => i !== idx));
-    if (pickerCardIdx === idx) setPickerCardIdx(null);
+    if (editingIdx === idx) setEditingIdx(null);
+    else if (editingIdx !== null && editingIdx > idx) setEditingIdx(editingIdx - 1);
     setDirty(true);
     setSavedBanner(null);
   }
@@ -281,7 +293,7 @@ export function HeroWheelEditor({
 
       setCards(cleanedCards);
       setDirty(false);
-      setSavedBanner("Saved to Neon DB! Homepage wheel photos, taglines & diagonal button routes are live.");
+      setSavedBanner("Saved to Neon DB! Homepage wheel photos, taglines & diagonal routes are live.");
       onSaved?.(cleanedCards);
       setTimeout(() => setSavedBanner(null), 5000);
     } catch (err: any) {
@@ -291,28 +303,28 @@ export function HeroWheelEditor({
     }
   }
 
-  // Build quick route presets from live DB sessions
   const presetRoutes = [
     ...sessions.map((s) => ({
       value: `/sessions/${s.slug}`,
-      label: `Session Page → ${s.title} (/sessions/${s.slug})`,
+      label: `Session → ${s.title}`,
     })),
     ...sessions
       .filter((s) => s.slug !== "not-sure")
       .map((s) => ({
         value: `/book?session=${s.slug}`,
-        label: `Direct Booking → ${s.title} (/book?session=${s.slug})`,
+        label: `Book → ${s.title}`,
       })),
-    { value: "/sessions", label: "All Sessions Catalogue (/sessions)" },
+    { value: "/sessions", label: "All Sessions (/sessions)" },
     { value: "/portfolio", label: "Portfolio Archive (/portfolio)" },
-    { value: "/book", label: "General Booking Flow (/book)" },
+    { value: "/book", label: "General Booking (/book)" },
   ];
   const presetValueSet = new Set(presetRoutes.map((p) => p.value));
   const centerIdx = Math.floor((cards.length || 1) / 2);
+  const editingCard = editingIdx !== null ? cards[editingIdx] || null : null;
 
   return (
-    <div className="bg-warm-white p-5 sm:p-7 rounded-2xl border border-line shadow-sm space-y-5">
-      {/* Header Bar */}
+    <div className="bg-warm-white p-5 sm:p-6 rounded-2xl border border-line shadow-sm space-y-5">
+      {/* Compact Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-4">
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-full bg-gold/15 text-deep flex items-center justify-center shrink-0 mt-0.5 border border-gold/30">
@@ -323,13 +335,12 @@ export function HeroWheelEditor({
               <span>Homepage 3D Scroll Wheel ({cards.length})</span>
               {dirty && (
                 <span className="text-[10px] font-body uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-bold">
-                  Unsaved Changes
+                  Unsaved
                 </span>
               )}
             </h3>
             <p className="text-xs text-muted font-body mt-0.5">
-              Customize every card&apos;s photo, eyebrow label, under-tagline, order, and the exact route its center card &amp; diagonal{" "}
-              <span className="font-semibold text-deep">↗</span> chevron open.
+              Tap any wheel card to edit its photo, label, under-tagline, or diagonal <span className="font-semibold text-deep">↗</span> destination.
             </p>
           </div>
         </div>
@@ -362,7 +373,7 @@ export function HeroWheelEditor({
             ) : (
               <Save className="w-3.5 h-3.5" />
             )}
-            <span>{saving ? "Saving..." : savedBanner ? "Saved to DB" : "Save Wheel Cards"}</span>
+            <span>{saving ? "Saving..." : savedBanner ? "Saved" : "Save Wheel"}</span>
           </button>
         </div>
       </div>
@@ -386,246 +397,332 @@ export function HeroWheelEditor({
           <span className="font-body text-xs text-muted">Loading homepage scroll wheel cards...</span>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7 gap-3">
           {cards.map((card, idx) => {
             const isCenterDefault = idx === centerIdx;
-            const currentHref = card.href || "";
-            const isPreset = presetValueSet.has(currentHref);
-
             return (
               <div
                 key={card.id || idx}
-                className="p-4 rounded-xl border border-line bg-cream/30 space-y-3 relative flex flex-col justify-between"
+                onClick={() => {
+                  setEditingIdx(idx);
+                  setShowPortfolioPicker(false);
+                }}
+                className={`group relative rounded-2xl border overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col ${
+                  isCenterDefault
+                    ? "border-gold ring-1 ring-gold/40 bg-cream/40"
+                    : "border-line bg-cream/30 hover:border-gold"
+                }`}
               >
-                {/* Top Toolbar: Position, Reorder, Remove */}
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-line/60">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-mono font-bold bg-warm-white px-2 py-0.5 rounded-full border border-line text-deep">
+                {/* Live Miniature Wheel Frame */}
+                <div className="relative aspect-[3/4] w-full overflow-hidden bg-[#181411]">
+                  {card.image && (
+                    <img
+                      src={card.image}
+                      alt={card.label || card.category}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#181411]/95 via-[#181411]/25 to-black/25 pointer-events-none" />
+
+                  <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-1 pointer-events-none">
+                    <span className="text-[9px] font-mono font-bold text-white bg-black/55 px-1.5 py-0.5 rounded-full">
                       #{idx + 1}
                     </span>
                     {isCenterDefault && (
-                      <span className="text-[9px] font-body uppercase tracking-wider font-bold text-gold bg-gold/15 px-2 py-0.5 rounded-full border border-gold/30">
-                        Center on Load
+                      <span className="text-[8px] font-body uppercase tracking-wider font-bold text-[#111111] bg-[#E0B253] px-1.5 py-0.5 rounded-full">
+                        Center
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-1">
+
+                  <div className="absolute bottom-2 left-2 right-2 text-left space-y-0.5">
+                    <span className="block font-sans text-[8px] uppercase tracking-[0.2em] text-[#E0B253] font-bold truncate">
+                      {card.category || "CATEGORY"}
+                    </span>
+                    <span className="block font-sans text-[11px] font-semibold text-[#FAF7F2] truncate leading-tight">
+                      {card.label || "Card Title"}
+                    </span>
+                    {card.subtitle && (
+                      <span className="block font-sans text-[8.5px] text-[#FAF7F2]/75 truncate leading-tight">
+                        {card.subtitle}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Minimal Footer Action Strip */}
+                <div
+                  className="px-2 py-1.5 bg-warm-white border-t border-line/60 flex items-center justify-between gap-1"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center gap-0.5">
                     <button
                       type="button"
                       onClick={() => moveCard(idx, -1)}
                       disabled={idx === 0}
-                      className="p-1 rounded-md border border-line bg-warm-white text-deep hover:border-gold disabled:opacity-35 disabled:cursor-not-allowed"
+                      className="p-1 rounded border border-line bg-cream/60 text-deep hover:border-gold disabled:opacity-30"
                       title="Move earlier"
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <ArrowLeft className="w-2.5 h-2.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => moveCard(idx, 1)}
                       disabled={idx === cards.length - 1}
-                      className="p-1 rounded-md border border-line bg-warm-white text-deep hover:border-gold disabled:opacity-35 disabled:cursor-not-allowed"
+                      className="p-1 rounded border border-line bg-cream/60 text-deep hover:border-gold disabled:opacity-30"
                       title="Move later"
                     >
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <ArrowRight className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingIdx(idx);
+                        setShowPortfolioPicker(false);
+                      }}
+                      className="p-1 rounded border border-line bg-cream/60 text-deep hover:border-gold"
+                      title="Edit card"
+                    >
+                      <Pencil className="w-2.5 h-2.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => removeCard(idx)}
-                      className="p-1 rounded-md text-red-500 hover:text-red-700 hover:bg-red-50 ml-1"
+                      className="p-1 rounded text-red-500 hover:bg-red-50"
                       title="Remove card"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-2.5 h-2.5" />
                     </button>
-                  </div>
-                </div>
-
-                {/* Live Miniature Wheel Card Preview + Core Identity Inputs */}
-                <div className="flex items-start gap-3">
-                  <div className="relative w-20 h-28 rounded-xl overflow-hidden border border-line shadow-sm shrink-0 bg-[#181411]">
-                    <img
-                      src={card.image}
-                      alt={card.label || card.category}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#181411]/95 via-[#181411]/25 to-transparent" />
-                    <div className="absolute bottom-1.5 left-1.5 right-1.5 text-left">
-                      <span className="block font-sans text-[6px] uppercase tracking-[0.18em] text-[#E0B253] font-bold truncate">
-                        {card.category || "CATEGORY"}
-                      </span>
-                      <span className="block font-sans text-[8px] font-semibold text-[#FAF7F2] truncate leading-tight">
-                        {card.label || "Card Title"}
-                      </span>
-                      {card.subtitle && (
-                        <span className="block font-sans text-[6.5px] text-[#FAF7F2]/80 truncate leading-tight">
-                          {card.subtitle}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <div>
-                      <label className="text-[10px] uppercase text-muted font-semibold block">
-                        Category / ↗ Pill Label
-                      </label>
-                      <input
-                        type="text"
-                        value={card.category}
-                        onChange={(e) =>
-                          updateCard(idx, { category: e.target.value.toUpperCase() })
-                        }
-                        placeholder="e.g. EXECUTIVE"
-                        className="w-full px-2.5 py-1 rounded-lg border border-line bg-warm-white text-[11px] font-bold text-gold uppercase tracking-wider outline-none focus:border-gold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase text-muted font-semibold block">
-                        Card Title
-                      </label>
-                      <input
-                        type="text"
-                        value={card.label}
-                        onChange={(e) => updateCard(idx, { label: e.target.value })}
-                        placeholder="e.g. Executive Leadership"
-                        className="w-full px-2.5 py-1 rounded-lg border border-line bg-warm-white font-display text-sm font-semibold text-deep outline-none focus:border-gold"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Under Tagline */}
-                <div className="space-y-2 text-xs font-body">
-                  <div>
-                    <label className="text-[10px] uppercase text-muted font-semibold block mb-1">
-                      Under Tagline (shown below title)
-                    </label>
-                    <input
-                      type="text"
-                      value={card.subtitle}
-                      onChange={(e) => updateCard(idx, { subtitle: e.target.value })}
-                      placeholder="e.g. Commanding visual presence"
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-line bg-warm-white text-xs text-deep outline-none focus:border-gold"
-                    />
-                  </div>
-
-                  {/* Card Image */}
-                  <div>
-                    <label className="text-[10px] uppercase text-muted font-semibold block mb-1">
-                      Card Photo (Upload or URL)
-                    </label>
-                    <CardImageUploadInput
-                      value={card.image}
-                      onChange={(newUrl) => updateCard(idx, { image: newUrl })}
-                    />
-                    {portfolioPhotos.length > 0 && (
-                      <div className="mt-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPickerCardIdx(pickerCardIdx === idx ? null : idx)
-                          }
-                          className="text-[11px] font-semibold text-gold hover:underline inline-flex items-center gap-1"
-                        >
-                          <ImageIcon className="w-3 h-3" />
-                          <span>
-                            {pickerCardIdx === idx
-                              ? "Hide Portfolio Photo Picker"
-                              : "Choose from Portfolio Photos"}
-                          </span>
-                        </button>
-                        {pickerCardIdx === idx && (
-                          <div className="mt-2 p-2 rounded-xl border border-line bg-warm-white max-h-40 overflow-y-auto grid grid-cols-4 gap-1.5">
-                            {portfolioPhotos.map((p) => {
-                              const alreadyUsed = cards.some(
-                                (c, cIdx) => cIdx !== idx && c.image === p.src
-                              );
-                              return (
-                                <button
-                                  key={p.id}
-                                  type="button"
-                                  onClick={() => {
-                                    updateCard(idx, { image: p.src });
-                                    setPickerCardIdx(null);
-                                  }}
-                                  className={`relative aspect-square rounded-lg overflow-hidden border ${
-                                    card.image === p.src
-                                      ? "border-gold ring-2 ring-gold"
-                                      : alreadyUsed
-                                      ? "border-amber-300 opacity-50"
-                                      : "border-line hover:border-gold"
-                                  }`}
-                                  title={
-                                    alreadyUsed
-                                      ? "Already used on another hero card"
-                                      : p.caption || p.category
-                                  }
-                                >
-                                  <img
-                                    src={p.src}
-                                    alt={p.caption || ""}
-                                    className="w-full h-full object-cover"
-                                  />
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Destination Route (Diagonal Chevron ↗ & Centered Card Click) */}
-                  <div className="pt-1 border-t border-line/50 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[10px] uppercase text-muted font-semibold inline-flex items-center gap-1">
-                        <Compass className="w-3 h-3 text-gold" />
-                        <span>Destination Route (↗ Button &amp; Card)</span>
-                      </label>
-                      {currentHref && (
-                        <a
-                          href={currentHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[10px] font-semibold text-gold hover:underline inline-flex items-center gap-0.5"
-                          title="Open destination in new tab"
-                        >
-                          <span>Test</span>
-                          <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                      )}
-                    </div>
-
-                    <select
-                      value={isPreset ? currentHref : "__custom__"}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val !== "__custom__") {
-                          updateCard(idx, { href: val });
-                        }
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-line bg-warm-white text-xs font-body text-deep outline-none focus:border-gold"
-                    >
-                      {presetRoutes.map((preset) => (
-                        <option key={preset.value} value={preset.value}>
-                          {preset.label}
-                        </option>
-                      ))}
-                      <option value="__custom__">Custom Route / URL...</option>
-                    </select>
-
-                    <input
-                      type="text"
-                      value={currentHref}
-                      onChange={(e) => updateCard(idx, { href: e.target.value })}
-                      placeholder="/sessions/official-portrait or /book?session=..."
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-line bg-warm-white text-xs font-mono text-deep outline-none focus:border-gold"
-                    />
                   </div>
                 </div>
               </div>
             );
           })}
         </div>
+      )}
+
+      {/* Single-Card Inspector Modal */}
+      {mounted && editingCard && editingIdx !== null && createPortal(
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-5 bg-black/55 backdrop-blur-xs animate-in fade-in duration-150"
+          onClick={() => setEditingIdx(null)}
+        >
+          <div
+            className="bg-warm-white w-full max-w-2xl rounded-2xl border border-line shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-line flex items-center justify-between gap-3 bg-cream/40">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-mono font-bold bg-deep text-warm-white px-2.5 py-0.5 rounded-full">
+                  Wheel Card #{editingIdx + 1}
+                </span>
+                <h4 className="font-display text-lg text-deep font-semibold truncate">
+                  {editingCard.label || editingCard.category || "Edit Wheel Card"}
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingIdx(null)}
+                className="w-8 h-8 rounded-lg border border-line bg-warm-white text-muted hover:text-deep flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-12 gap-5">
+              {/* Left Preview */}
+              <div className="sm:col-span-4 space-y-2.5">
+                <div className="relative aspect-[3/4] rounded-2xl overflow-hidden border border-line bg-[#181411] shadow-sm">
+                  {editingCard.image && (
+                    <img
+                      src={editingCard.image}
+                      alt={editingCard.label || editingCard.category}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#181411]/95 via-[#181411]/25 to-transparent" />
+                  <div className="absolute bottom-3 left-3 right-3 text-left">
+                    <span className="block font-sans text-[8px] uppercase tracking-[0.22em] text-[#E0B253] font-bold truncate">
+                      {editingCard.category || "CATEGORY"}
+                    </span>
+                    <span className="block font-sans text-xs font-semibold text-[#FAF7F2] truncate leading-snug">
+                      {editingCard.label || "Card Title"}
+                    </span>
+                    {editingCard.subtitle && (
+                      <span className="block font-sans text-[9px] text-[#FAF7F2]/80 truncate mt-0.5">
+                        {editingCard.subtitle}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => removeCard(editingIdx)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Card</span>
+                </button>
+              </div>
+
+              {/* Right Inputs */}
+              <div className="sm:col-span-8 space-y-3.5 text-xs font-body">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[10px] uppercase text-muted font-semibold block mb-1">
+                      Category / ↗ Pill Label
+                    </label>
+                    <input
+                      type="text"
+                      value={editingCard.category}
+                      onChange={(e) =>
+                        updateCard(editingIdx, { category: e.target.value.toUpperCase() })
+                      }
+                      placeholder="e.g. EXECUTIVE"
+                      className="w-full px-3 py-2 rounded-xl border border-line bg-warm-white text-xs font-bold text-gold uppercase tracking-wider outline-none focus:border-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase text-muted font-semibold block mb-1">
+                      Card Title
+                    </label>
+                    <input
+                      type="text"
+                      value={editingCard.label}
+                      onChange={(e) => updateCard(editingIdx, { label: e.target.value })}
+                      placeholder="e.g. Executive Leadership"
+                      className="w-full px-3 py-2 rounded-xl border border-line bg-warm-white font-display text-sm font-semibold text-deep outline-none focus:border-gold"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase text-muted font-semibold block mb-1">
+                    Under Tagline (shown below title)
+                  </label>
+                  <input
+                    type="text"
+                    value={editingCard.subtitle}
+                    onChange={(e) => updateCard(editingIdx, { subtitle: e.target.value })}
+                    placeholder="e.g. Commanding visual presence"
+                    className="w-full px-3 py-2 rounded-xl border border-line bg-warm-white text-xs text-deep outline-none focus:border-gold"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase text-muted font-semibold block mb-1">
+                    Card Photo (Upload or URL)
+                  </label>
+                  <CardImageUploadInput
+                    value={editingCard.image}
+                    onChange={(newUrl) => updateCard(editingIdx, { image: newUrl })}
+                  />
+                  {portfolioPhotos.length > 0 && (
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowPortfolioPicker((v) => !v)}
+                        className="text-[11px] font-semibold text-gold hover:underline inline-flex items-center gap-1"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>
+                          {showPortfolioPicker
+                            ? "Hide Portfolio Photo Picker"
+                            : "Choose from Portfolio Photos"}
+                        </span>
+                      </button>
+                      {showPortfolioPicker && (
+                        <div className="mt-2 p-2.5 rounded-xl border border-line bg-cream/40 max-h-40 overflow-y-auto grid grid-cols-5 gap-1.5">
+                          {portfolioPhotos.map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => {
+                                updateCard(editingIdx, { image: p.src });
+                                setShowPortfolioPicker(false);
+                              }}
+                              className={`relative aspect-square rounded-lg overflow-hidden border ${
+                                editingCard.image === p.src
+                                  ? "border-gold ring-2 ring-gold"
+                                  : "border-line hover:border-gold"
+                              }`}
+                              title={p.caption || p.category}
+                            >
+                              <img
+                                src={p.src}
+                                alt={p.caption || ""}
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-2 border-t border-line/60 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[10px] uppercase text-muted font-semibold">
+                      Destination Route (↗ Button &amp; Card)
+                    </label>
+                    {editingCard.href && (
+                      <a
+                        href={editingCard.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10px] font-semibold text-gold hover:underline inline-flex items-center gap-0.5"
+                      >
+                        <span>Test Link</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
+                  </div>
+                  <select
+                    value={presetValueSet.has(editingCard.href || "") ? editingCard.href : "__custom__"}
+                    onChange={(e) => {
+                      if (e.target.value !== "__custom__") {
+                        updateCard(editingIdx, { href: e.target.value });
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-line bg-warm-white text-xs text-deep outline-none focus:border-gold"
+                  >
+                    {presetRoutes.map((preset) => (
+                      <option key={preset.value} value={preset.value}>
+                        {preset.label}
+                      </option>
+                    ))}
+                    <option value="__custom__">Custom Route / URL...</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={editingCard.href || ""}
+                    onChange={(e) => updateCard(editingIdx, { href: e.target.value })}
+                    placeholder="/sessions/official-portrait or /book?session=..."
+                    className="w-full px-3 py-1.5 rounded-xl border border-line bg-warm-white text-xs font-mono text-deep outline-none focus:border-gold"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-line bg-cream/40 flex items-center justify-between gap-3">
+              <span className="text-[11px] font-body text-muted">
+                Click <strong>Save Wheel</strong> when done to publish all changes to Neon DB.
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingIdx(null)}
+                className="px-5 py-2 rounded-xl bg-deep text-warm-white text-xs font-semibold hover:bg-gold hover:text-deep transition-colors"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
     </div>
   );

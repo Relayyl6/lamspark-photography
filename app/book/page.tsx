@@ -1954,7 +1954,26 @@ function BookingWizard() {
                         <div className="pt-3 mt-3 border-t border-white/20 flex items-center justify-between text-[11px] text-white/90">
                           <span>{liveSessions[sessionType]?.standardDeliveryDays || "5–7 business days"}</span>
                           <span className="font-serif font-bold text-[#C9A96E]">
-                            {liveSessions[sessionType]?.fromPrice ? `From ₦${liveSessions[sessionType].fromPrice.toLocaleString()}` : "Bespoke"}
+                            {(() => {
+                              if (sessionType === "family" && peopleCount > studioConfig.family.tierBMax) {
+                                return "Quoted separately";
+                              }
+                              if (sessionType === "family" && studioConfig.family.packages.length > 0) {
+                                const minBase = Math.min(
+                                  ...studioConfig.family.packages.map((fp) =>
+                                    familyTierInfo.tier === "tierB" ? fp.priceTierB : fp.priceTierA
+                                  )
+                                );
+                                const homeAdd =
+                                  familyLocationType === "home" && homeZone === "abuja"
+                                    ? studioConfig.family.homeAbujaLogisticsFee
+                                    : 0;
+                                return `From ₦${(minBase + homeAdd).toLocaleString()}`;
+                              }
+                              return liveSessions[sessionType]?.fromPrice
+                                ? `From ₦${liveSessions[sessionType].fromPrice.toLocaleString()}`
+                                : "Bespoke";
+                            })()}
                           </span>
                         </div>
                       </div>
@@ -2163,12 +2182,19 @@ function BookingWizard() {
                         {currentPackages.map((pkg) => {
                           const isSelected = selectedPackage?.id === pkg.id;
                           const famPkg = sessionType === "family" ? findFamilyPackage(pkg.id || pkg.name, studioConfig) : null;
-                          const livePrice =
+                          const basePrice =
                             sessionType === "family" && famPkg
                               ? familyTierInfo.tier === "tierB"
                                 ? famPkg.priceTierB
                                 : famPkg.priceTierA
                               : pkg.price || 0;
+                          const homeAddOn =
+                            sessionType === "family" &&
+                            familyLocationType === "home" &&
+                            homeZone === "abuja"
+                              ? studioConfig.family.homeAbujaLogisticsFee
+                              : 0;
+                          const livePrice = basePrice + homeAddOn;
                           return (
                             <div
                               key={pkg.id}
@@ -2208,12 +2234,26 @@ function BookingWizard() {
                               <div className="py-2 border-y border-[#E5DECF]/80 my-3">
                                 <span className="text-[10px] text-[#6E6359] uppercase tracking-wider block">
                                   {sessionType === "family"
-                                    ? `Studio Price (${familyTierInfo.label})`
+                                    ? familyLocationType === "home"
+                                      ? homeZone === "outside"
+                                        ? `Home Session · Outside Abuja (${familyTierInfo.label})`
+                                        : `Home Session · Abuja (${familyTierInfo.label})`
+                                      : `Studio Price (${familyTierInfo.label})`
                                     : "Session Rate"}
                                 </span>
-                                <span className="font-serif text-2xl font-bold text-[#1A1410]">
+                                <span className="font-serif text-2xl font-bold text-[#1A1410] block">
                                   ₦{livePrice.toLocaleString()}
                                 </span>
+                                {sessionType === "family" && familyLocationType === "home" && homeZone === "abuja" && homeAddOn > 0 && (
+                                  <span className="text-[10px] text-[#6E6359] font-mono block mt-0.5">
+                                    ₦{basePrice.toLocaleString()} base + ₦{homeAddOn.toLocaleString()} Abuja home setup
+                                  </span>
+                                )}
+                                {sessionType === "family" && familyLocationType === "home" && homeZone === "outside" && (
+                                  <span className="text-[10px] text-[#C9A96E] font-medium block mt-0.5">
+                                    + {studioConfig.family.homeOutsideAbujaLabel}
+                                  </span>
+                                )}
                               </div>
 
                               {/* Inclusions */}
@@ -2437,7 +2477,15 @@ function BookingWizard() {
                     <div>
                       <span className="text-[10px] text-[#C9A96E] uppercase tracking-widest font-bold block">
                         Selected: {selectedPackage?.name || estimate.packageName} · {outfitCount} {outfitCount === 1 ? "Outfit" : "Outfits"}
-                        {sessionType === "family" ? ` · ${familyTierInfo.label}` : ""}
+                        {sessionType === "family"
+                          ? ` · ${familyTierInfo.label}${
+                              familyLocationType === "home"
+                                ? homeZone === "outside"
+                                  ? " · Home (Outside Abuja)"
+                                  : " · Home (Abuja)"
+                                : " · Studio"
+                            }`
+                          : ""}
                       </span>
                       <div className="text-sm sm:text-base font-medium">
                         {estimate.quoteRequired
