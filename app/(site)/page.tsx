@@ -9,7 +9,6 @@ import {
   EditorialTestimonialSection,
   type TrustStatItem,
 } from "@/components/EditorialTestimonialSection";
-import { getLiveSessionTypes } from "@/lib/catalog/live";
 import { LiveCalendarSection } from "@/components/LiveCalendarSection";
 import type { EditorialTestimonial } from "@/lib/testimonials-data";
 import { neon } from "@neondatabase/serverless";
@@ -53,31 +52,12 @@ async function getHomeData() {
       "about_stats",
       "site_testimonials",
     ];
-    const [settingsRows, siteContentRows, galleryRows] = await Promise.all([
+    const [settingsRows, siteContentRows] = await Promise.all([
       sql
         .query(`SELECT key, value FROM settings WHERE key = ANY($1::text[])`, [keys])
         .catch(() => []),
       sql
         .query(`SELECT key, value FROM site_content WHERE key = ANY($1::text[])`, [keys])
-        .catch(() => []),
-      sql
-        .query(
-          `SELECT
-            gi.id,
-            a.storage_key as src,
-            COALESCE(a.alt_text, g.title) as alt,
-            COALESCE(gi.caption, g.title) as caption,
-            COALESCE(a.session_type, g.session_type) as "sessionType",
-            g.title as category,
-            g.slug,
-            et.name as "eventTypeName"
-          FROM gallery_item gi
-          JOIN gallery g ON gi.gallery_id = g.id
-          JOIN asset a ON gi.asset_id = a.id
-          LEFT JOIN event_type et ON et.slug = g.session_type
-          ORDER BY g.display_order ASC, gi.display_order ASC
-          LIMIT 60`
-        )
         .catch(() => []),
     ]);
 
@@ -98,39 +78,17 @@ async function getHomeData() {
         ? map.site_testimonials
         : undefined;
 
-    const galleryPhotos = Array.isArray(galleryRows)
-      ? galleryRows
-          .filter((r: any) => Boolean(r?.src))
-          .map((r: any) => ({
-            id: String(r.id),
-            src: String(r.src),
-            alt: String(r.alt || r.category || "LamSparks Photography"),
-            caption: String(r.caption || r.category || ""),
-            sessionType: String(r.sessionType || "studio"),
-            category: String(r.category || "Curated Collection"),
-            slug: String(r.slug || "studio"),
-            eventTypeName: r.eventTypeName ? String(r.eventTypeName) : undefined,
-          }))
-      : [];
-
     return {
       hero: {
         cards: Array.isArray(map.hero_wheel_cards) ? map.hero_wheel_cards : null,
         copy: {
-          kicker:
-            (typeof map.hero_kicker === "string" ? map.hero_kicker : null) ||
-            "I CAPTURE · YOU REMEMBER",
-          headline:
-            (typeof map.hero_headline === "string" ? map.hero_headline : null) ||
-            "REAL MOMENTS. BEAUTIFUL MEMORIES",
-          subtitle:
-            (typeof map.hero_subtitle === "string" ? map.hero_subtitle : null) ||
-            "I capture real emotions and raw moments that tell your story in the most authentic and timeless way.",
+          kicker: typeof map.hero_kicker === "string" ? map.hero_kicker : "",
+          headline: typeof map.hero_headline === "string" ? map.hero_headline : "",
+          subtitle: typeof map.hero_subtitle === "string" ? map.hero_subtitle : "",
         },
       },
       aboutStats,
       testimonials,
-      galleryPhotos,
       curatedCards: Array.isArray(map.curated_collections) ? map.curated_collections : null,
       curatedMeta:
         map.curated_collections_meta && typeof map.curated_collections_meta === "object"
@@ -143,7 +101,6 @@ async function getHomeData() {
       hero: { cards: null, copy: null },
       aboutStats: undefined,
       testimonials: undefined,
-      galleryPhotos: [],
       curatedCards: null,
       curatedMeta: null,
     };
@@ -151,10 +108,7 @@ async function getHomeData() {
 }
 
 export default async function HomePage() {
-  const [liveSessions, homeData] = await Promise.all([
-    getLiveSessionTypes(),
-    getHomeData(),
-  ]);
+  const homeData = await getHomeData();
 
   const heroCardsToPreload = homeData.hero.cards || [];
 
@@ -187,10 +141,8 @@ export default async function HomePage() {
         {/* Live Studio Calendar: Free or Booked, At a Glance (Fetched from Neon DB) */}
         <LiveCalendarSection />
 
-        {/* Unboxed Full-Width Curated Collections with Category Filter & Infinite Scroll */}
+        {/* Unboxed Full-Width Curated Collections strictly from Neon DB */}
         <CuratedCollectionsSection
-          sessions={Object.values(liveSessions)}
-          galleryPhotos={homeData.galleryPhotos}
           initialCards={homeData.curatedCards}
           initialMeta={homeData.curatedMeta}
         />

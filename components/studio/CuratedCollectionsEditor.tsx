@@ -16,14 +16,11 @@ import {
   Compass,
   Sparkles,
   Copy,
-  RotateCcw,
   Tag,
 } from "lucide-react";
 import {
   type CuratedCollectionCard,
   type CuratedCollectionsMeta,
-  DEFAULT_CURATED_META,
-  deriveDefaultCuratedCards,
   normalizeCuratedCards,
   normalizeCuratedMeta,
 } from "@/lib/curated-collections";
@@ -46,20 +43,6 @@ interface CuratedCollectionsEditorProps {
   initialPortfolioPhotos?: PortfolioPhotoOption[];
   onSaved?: (cards: CuratedCollectionCard[], meta: CuratedCollectionsMeta) => void;
 }
-
-const DEFAULT_SESSION_OPTIONS: SessionOption[] = [
-  { slug: "toddler", title: "Toddler & Children" },
-  { slug: "maternity", title: "Maternity & Motherhood" },
-  { slug: "motherhood-bundle", title: "Motherhood Bundle" },
-  { slug: "family", title: "Family Portraits" },
-  { slug: "event", title: "Event Coverage" },
-  { slug: "wedding", title: "Weddings & Ceremonies" },
-  { slug: "newborn", title: "Newborn Portraits" },
-  { slug: "couple", title: "Couple & Engagement" },
-  { slug: "individual-portrait", title: "Individual Portraits" },
-  { slug: "official-portrait", title: "Executive & Official Portraits" },
-  { slug: "not-sure", title: "Bespoke Consultation" },
-];
 
 function PhotoUploadControl({
   value,
@@ -133,12 +116,10 @@ export function CuratedCollectionsEditor({
     normalizeCuratedMeta(initialMeta)
   );
   const [cards, setCards] = useState<CuratedCollectionCard[]>(initialCards || []);
-  const [sessions, setSessions] = useState<SessionOption[]>(DEFAULT_SESSION_OPTIONS);
+  const [sessions, setSessions] = useState<SessionOption[]>([]);
   const [portfolioPhotos, setPortfolioPhotos] = useState<PortfolioPhotoOption[]>(
     initialPortfolioPhotos || []
   );
-  const [rawSessionData, setRawSessionData] = useState<any[]>([]);
-  const [rawGalleryData, setRawGalleryData] = useState<any[]>([]);
   const [pickerCardIdx, setPickerCardIdx] = useState<number | null>(null);
   const [activePreviewGroup, setActivePreviewGroup] = useState<string>("all");
   const [loading, setLoading] = useState(true);
@@ -169,7 +150,6 @@ export function CuratedCollectionsEditor({
       ]);
 
       const loadedSessions = Array.isArray(sessionsRes?.sessions) ? sessionsRes.sessions : [];
-      setRawSessionData(loadedSessions);
       if (loadedSessions.length > 0) {
         setSessions(
           loadedSessions.map((s: any) => ({
@@ -179,32 +159,19 @@ export function CuratedCollectionsEditor({
         );
       }
 
-      const galleryList: any[] = [];
       if (Array.isArray(portfolioRes?.galleries)) {
         const flat: PortfolioPhotoOption[] = [];
         const seen = new Set<string>();
         for (const g of portfolioRes.galleries) {
           for (const item of g.items || []) {
-            if (item?.src) {
-              galleryList.push({
-                id: String(item.id),
-                src: String(item.src),
-                alt: String(item.alt || item.caption || g.title || ""),
-                caption: String(item.caption || g.title || ""),
-                sessionType: String(item.sessionType || g.sessionType || g.slug || "studio"),
-                category: String(g.title || "Curated Collection"),
-                slug: String(item.slug || g.slug || "studio"),
-                eventTypeName: item.eventTypeName || g.eventTypeName ? String(item.eventTypeName || g.eventTypeName) : undefined,
+            if (item?.src && !seen.has(item.src)) {
+              seen.add(item.src);
+              flat.push({
+                id: item.id,
+                src: item.src,
+                caption: item.caption,
+                category: g.title,
               });
-              if (!seen.has(item.src)) {
-                seen.add(item.src);
-                flat.push({
-                  id: item.id,
-                  src: item.src,
-                  caption: item.caption,
-                  category: g.title,
-                });
-              }
             }
           }
         }
@@ -212,29 +179,20 @@ export function CuratedCollectionsEditor({
           setPortfolioPhotos(flat);
         }
       }
-      setRawGalleryData(galleryList);
 
-      const dbMeta = contentRes?.content?.curated_collections_meta;
-      if (dbMeta) {
-        setMeta(normalizeCuratedMeta(dbMeta));
-      } else if (initialMeta) {
-        setMeta(normalizeCuratedMeta(initialMeta));
+      if (contentRes?.content?.curated_collections_meta) {
+        setMeta(normalizeCuratedMeta(contentRes.content.curated_collections_meta));
       }
 
-      const dbCards = normalizeCuratedCards(contentRes?.content?.curated_collections);
-      if (dbCards !== null) {
-        setCards(dbCards);
-      } else if (initialCards && initialCards.length > 0) {
-        setCards(initialCards);
-      } else {
-        setCards(deriveDefaultCuratedCards(loadedSessions, galleryList));
+      if (Array.isArray(contentRes?.content?.curated_collections)) {
+        setCards(normalizeCuratedCards(contentRes.content.curated_collections));
       }
     } catch (err: any) {
       setErrorMsg(err?.message || "Failed to load Curated Collections from Neon DB.");
     } finally {
       setLoading(false);
     }
-  }, [initialCards, initialMeta, initialPortfolioPhotos]);
+  }, []);
 
   useEffect(() => {
     loadAll();
@@ -311,13 +269,13 @@ export function CuratedCollectionsEditor({
       activePreviewGroup !== "all"
         ? activePreviewGroup
         : meta.tabs.find((t) => t.id !== "all")?.id || "studio";
-    const defaultSlug = sessions[0]?.slug || "wedding";
+    const firstSlug = sessions[0]?.slug || "";
     const newCard: CuratedCollectionCard = {
       id: `curated-${Date.now()}`,
-      badge: sessions[0]?.title || "Curated Session",
+      badge: sessions[0]?.title || "New Collection",
       categoryGroup: nonAllGroup,
-      imageUrl: portfolioPhotos[0]?.src || "/images/client/weddings_1.webp",
-      href: `/sessions/${defaultSlug}`,
+      imageUrl: portfolioPhotos[0]?.src || cards[0]?.imageUrl || "",
+      href: firstSlug ? `/sessions/${firstSlug}` : "/sessions",
       ctaText: "Explore",
     };
     setCards((prev) => [newCard, ...prev]);
@@ -345,16 +303,6 @@ export function CuratedCollectionsEditor({
   function removeCard(idx: number) {
     setCards((prev) => prev.filter((_, i) => i !== idx));
     if (pickerCardIdx === idx) setPickerCardIdx(null);
-    setDirty(true);
-    setSavedBanner(null);
-  }
-
-  function resetToDerivedDefaults() {
-    if (!confirm("Reload Curated Collections cards from current live sessions and galleries? Unsaved edits in this editor will be replaced until you click Save.")) {
-      return;
-    }
-    setMeta(DEFAULT_CURATED_META);
-    setCards(deriveDefaultCuratedCards(rawSessionData, rawGalleryData));
     setDirty(true);
     setSavedBanner(null);
   }
@@ -449,15 +397,6 @@ export function CuratedCollectionsEditor({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <button
-            type="button"
-            onClick={resetToDerivedDefaults}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cream border border-line text-xs font-body font-medium text-muted hover:text-deep hover:border-gold transition-colors"
-            title="Rebuild card list from live sessions & portfolio"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Sync Sessions</span>
-          </button>
           <button
             type="button"
             onClick={addCard}

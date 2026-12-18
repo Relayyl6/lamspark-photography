@@ -4,19 +4,14 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import type { SessionTypeMeta } from "@/lib/types";
 import {
   type CuratedCollectionCard,
   type CuratedCollectionsMeta,
-  type CuratedGalleryPhotoInput,
-  deriveDefaultCuratedCards,
   normalizeCuratedCards,
   normalizeCuratedMeta,
 } from "@/lib/curated-collections";
 
 interface CuratedCollectionsSectionProps {
-  sessions: SessionTypeMeta[];
-  galleryPhotos?: CuratedGalleryPhotoInput[];
   initialCards?: CuratedCollectionCard[] | null;
   initialMeta?: CuratedCollectionsMeta | null;
 }
@@ -94,52 +89,51 @@ function CollectionCardImage({
         <div className="w-full h-full bg-gradient-to-tr from-[#E5DEC9]/50 via-[#EDE7DD] to-[#FAF7F2] animate-pulse" />
       </div>
 
-      <img
-        ref={imgRef}
-        src={optimizedSrc}
-        alt={alt}
-        loading={priority ? "eager" : "lazy"}
-        decoding="async"
-        onLoad={() => setIsLoaded(true)}
-        onError={(e) => {
-          const target = e.currentTarget;
-          if (target.src.endsWith(".webp")) {
-            target.src = target.src.replace(/\.webp$/, ".jpg");
-          } else {
-            setIsLoaded(true);
-          }
-        }}
-        className={`relative z-[1] w-full h-full object-cover object-center group-hover:scale-105 transition-all duration-700 ease-out ${
-          isLoaded ? "opacity-100" : "opacity-0"
-        }`}
-      />
+      {optimizedSrc && (
+        <img
+          ref={imgRef}
+          src={optimizedSrc}
+          alt={alt}
+          loading={priority ? "eager" : "lazy"}
+          decoding="async"
+          onLoad={() => setIsLoaded(true)}
+          onError={(e) => {
+            const target = e.currentTarget;
+            if (target.src.endsWith(".webp")) {
+              target.src = target.src.replace(/\.webp$/, ".jpg");
+            } else {
+              setIsLoaded(true);
+            }
+          }}
+          className={`relative z-[1] w-full h-full object-cover object-center group-hover:scale-105 transition-all duration-700 ease-out ${
+            isLoaded ? "opacity-100" : "opacity-0"
+          }`}
+        />
+      )}
     </div>
   );
 }
 
 export function CuratedCollectionsSection({
-  sessions,
-  galleryPhotos = [],
   initialCards = null,
   initialMeta = null,
 }: CuratedCollectionsSectionProps) {
   const [meta, setMeta] = useState<CuratedCollectionsMeta>(() => normalizeCuratedMeta(initialMeta));
-  const [customCards, setCustomCards] = useState<CuratedCollectionCard[] | null>(() =>
+  const [cards, setCards] = useState<CuratedCollectionCard[]>(() =>
     normalizeCuratedCards(initialCards)
   );
   const [activeCategory, setActiveCategory] = useState<string>("all");
   const trackContainerRef = useRef<HTMLDivElement>(null);
 
-  // Sync live overrides saved in Studio Settings / Site Content immediately
+  // Sync live updates strictly from Neon DB via /api/content
   useEffect(() => {
     let active = true;
     fetch(`/api/content?_t=${Date.now()}`, { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
         if (!active || !data?.success || !data?.content) return;
-        const normalized = normalizeCuratedCards(data.content.curated_collections);
-        if (normalized !== null) {
-          setCustomCards(normalized);
+        if (Array.isArray(data.content.curated_collections)) {
+          setCards(normalizeCuratedCards(data.content.curated_collections));
         }
         if (data.content.curated_collections_meta) {
           setMeta(normalizeCuratedMeta(data.content.curated_collections_meta));
@@ -151,28 +145,26 @@ export function CuratedCollectionsSection({
     };
   }, []);
 
-  // Reset active category if removed by admin
   useEffect(() => {
     if (activeCategory !== "all" && !meta.tabs.some((t) => t.id === activeCategory)) {
       setActiveCategory("all");
     }
   }, [meta.tabs, activeCategory]);
 
-  const allCards = useMemo(() => {
-    if (customCards !== null) return customCards;
-    return deriveDefaultCuratedCards(sessions, galleryPhotos);
-  }, [customCards, sessions, galleryPhotos]);
-
   const displayCards = useMemo(() => {
-    if (activeCategory === "all") return allCards;
-    return allCards.filter((c) => c.categoryGroup === activeCategory);
-  }, [allCards, activeCategory]);
+    if (activeCategory === "all") return cards;
+    return cards.filter((c) => c.categoryGroup === activeCategory);
+  }, [cards, activeCategory]);
 
   const handleManualScroll = (direction: "prev" | "next") => {
     const el = trackContainerRef.current;
     if (!el) return;
     el.scrollBy({ left: direction === "next" ? 360 : -360, behavior: "smooth" });
   };
+
+  if (cards.length === 0 && !meta.headline) {
+    return null;
+  }
 
   const headlineParts = meta.headline.includes("\n")
     ? meta.headline.split("\n")
@@ -189,31 +181,37 @@ export function CuratedCollectionsSection({
       aria-label="Curated Collections Showcase"
       className="w-full py-8 sm:py-14 space-y-6 sm:space-y-8 overflow-x-clip scroll-mt-20"
     >
-      {/* Unboxed Clean Header & Category Filters */}
+      {/* Header & Category Filters */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <span className="font-body text-[10px] uppercase tracking-[0.26em] text-gold font-bold block mb-1.5">
-              {meta.kicker}
-            </span>
-            <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl text-deep font-normal leading-tight">
-              {headlineParts[0]}
-              {headlineParts[1] && (
-                <>
-                  <br className="hidden sm:block" /> {headlineParts[1]}
-                </>
-              )}
-            </h2>
+            {meta.kicker && (
+              <span className="font-body text-[10px] uppercase tracking-[0.26em] text-gold font-bold block mb-1.5">
+                {meta.kicker}
+              </span>
+            )}
+            {meta.headline && (
+              <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl text-deep font-normal leading-tight">
+                {headlineParts[0]}
+                {headlineParts[1] && (
+                  <>
+                    <br className="hidden sm:block" /> {headlineParts[1]}
+                  </>
+                )}
+              </h2>
+            )}
           </div>
 
           <div className="flex items-center gap-4 self-start sm:self-auto">
-            <Link
-              href={meta.ctaHref || "/sessions"}
-              className="inline-flex items-center gap-1.5 font-body text-[11px] uppercase tracking-wider text-deep hover:text-gold font-semibold transition-colors shrink-0 group"
-            >
-              <span>{meta.ctaLabel}</span>
-              <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.5] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-            </Link>
+            {meta.ctaLabel && (
+              <Link
+                href={meta.ctaHref || "/sessions"}
+                className="inline-flex items-center gap-1.5 font-body text-[11px] uppercase tracking-wider text-deep hover:text-gold font-semibold transition-colors shrink-0 group"
+              >
+                <span>{meta.ctaLabel}</span>
+                <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.5] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+              </Link>
+            )}
 
             <div className="hidden sm:flex items-center gap-1.5">
               <button
@@ -236,26 +234,28 @@ export function CuratedCollectionsSection({
           </div>
         </div>
 
-        {/* Interactive Category Selector Pills Atop the Pictures */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          {meta.tabs.map((tab) => {
-            const isSelected = activeCategory === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveCategory(tab.id)}
-                className={`px-4 py-2 rounded-full text-xs font-body font-semibold whitespace-nowrap transition-all border ${
-                  isSelected
-                    ? "bg-[#1A1410] text-[#FDFBF8] border-[#1A1410] shadow-xs"
-                    : "bg-warm-white/80 text-brown border-line hover:border-gold hover:text-deep"
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Category Selector Pills */}
+        {meta.tabs.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+            {meta.tabs.map((tab) => {
+              const isSelected = activeCategory === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveCategory(tab.id)}
+                  className={`px-4 py-2 rounded-full text-xs font-body font-semibold whitespace-nowrap transition-all border ${
+                    isSelected
+                      ? "bg-[#1A1410] text-[#FDFBF8] border-[#1A1410] shadow-xs"
+                      : "bg-warm-white/80 text-brown border-line hover:border-gold hover:text-deep"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Horizontal Showcase Track */}
@@ -280,17 +280,19 @@ export function CuratedCollectionsSection({
                 <Link href={card.href || "/sessions"} className="block relative aspect-[3/4] sm:aspect-[2/3] w-full overflow-hidden">
                   <CollectionCardImage
                     src={card.imageUrl}
-                    alt={`${card.badge} - LamSparks Photography Abuja`}
+                    alt={`${card.badge || "LamSparks"} - LamSparks Photography Abuja`}
                     priority={idx < 3}
                   />
 
                   <div className="absolute inset-0 z-[2] bg-gradient-to-t from-black/35 via-transparent to-black/15 pointer-events-none" />
 
-                  <div className="absolute top-3.5 left-3.5 right-3.5 z-[3] flex items-center justify-between pointer-events-none">
-                    <span className="font-body text-[10px] uppercase tracking-[0.2em] text-warm-white font-semibold bg-black/40 backdrop-blur-md border border-white/20 px-3 py-1 rounded-full truncate max-w-[90%]">
-                      {card.badge}
-                    </span>
-                  </div>
+                  {card.badge && (
+                    <div className="absolute top-3.5 left-3.5 right-3.5 z-[3] flex items-center justify-between pointer-events-none">
+                      <span className="font-body text-[10px] uppercase tracking-[0.2em] text-warm-white font-semibold bg-black/40 backdrop-blur-md border border-white/20 px-3 py-1 rounded-full truncate max-w-[90%]">
+                        {card.badge}
+                      </span>
+                    </div>
+                  )}
 
                   <div className="absolute bottom-3.5 right-3.5 z-[3]">
                     <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/55 group-hover:bg-gold backdrop-blur-md border border-white/25 group-hover:border-gold text-warm-white group-hover:text-deep transition-all duration-300 shadow-sm">

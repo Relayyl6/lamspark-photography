@@ -33,7 +33,6 @@ interface ContentField {
   label: string;
   section: string;
   description: string;
-  defaultValue: string;
   isTextarea?: boolean;
 }
 
@@ -43,21 +42,18 @@ const CONTENT_SCHEMA: ContentField[] = [
     label: "Hero Eyebrow Kicker",
     section: "Homepage Hero",
     description: "Red accent banner text above master headline",
-    defaultValue: "I CAPTURE · YOU REMEMBER",
   },
   {
     key: "hero_headline",
     label: "Master Display Headline",
     section: "Homepage Hero",
     description: "Main bold title on homepage (use period to split lines)",
-    defaultValue: "REAL MOMENTS. BEAUTIFUL MEMORIES",
   },
   {
     key: "hero_subtitle",
     label: "Hero Subtitle Description",
     section: "Homepage Hero",
     description: "Short introductory editorial statement under title",
-    defaultValue: "I capture real emotions and raw moments that tell your story in the most authentic and timeless way.",
     isTextarea: true,
   },
   {
@@ -65,7 +61,6 @@ const CONTENT_SCHEMA: ContentField[] = [
     label: "Osemene's Signature Philosophy Quote",
     section: "About & Philosophy",
     description: "Featured quote displayed across About and Atelier pages",
-    defaultValue: "I believe the most extraordinary moments are usually the quietest ones.",
     isTextarea: true,
   },
   {
@@ -73,69 +68,36 @@ const CONTENT_SCHEMA: ContentField[] = [
     label: "Concierge Working Hours",
     section: "Contact & Service Area",
     description: "Operating schedule (West Africa Time, WAT = UTC+1)",
-    defaultValue: "09:00 – 18:00 WAT · Monday through Saturday",
   },
   {
     key: "studio_address",
     label: "Service Coverage Area",
     section: "Contact & Service Area",
     description: "Operating region for shoots and sessions",
-    defaultValue: "Abuja, Federal Capital Territory, Nigeria (On-Location & Arranged Shoot Sets)",
   },
   {
     key: "concierge_phone_primary",
     label: "Concierge Primary Phone",
     section: "Direct Communication",
     description: "Primary telephone line",
-    defaultValue: "+234 813 084 7299",
   },
   {
     key: "concierge_phone_secondary",
     label: "Concierge Secondary Phone",
     section: "Direct Communication",
     description: "Secondary studio direct line",
-    defaultValue: "+234 813 084 7299",
   },
   {
     key: "concierge_whatsapp",
     label: "WhatsApp Direct Number (E.164)",
     section: "Direct Communication",
     description: "Number formatted without + for WhatsApp wa.me links",
-    defaultValue: "2348130847299",
   },
   {
     key: "concierge_email",
     label: "Concierge Email Address",
     section: "Direct Communication",
     description: "Official studio inquiry email",
-    defaultValue: "Lamsparksphotography@gmail.com",
-  },
-];
-
-const DEFAULT_TRUST_STATS = [
-  {
-    value: "10+",
-    label: "Years of Empathy",
-    desc: "Gentle pacing, calm studio lighting, and patient direction built around every family's comfort.",
-    iconName: "Clock",
-  },
-  {
-    value: "1,200+",
-    label: "Heirloom Keepsakes",
-    desc: "Archival fine-art frames, museum-grade prints, and timeless digital collections delivered with care.",
-    iconName: "Award",
-  },
-  {
-    value: "100%",
-    label: "Unhurried Pace",
-    desc: "Dedicated time buffers for nursing, outfit changes, toddlers, and quiet moments—never rushed.",
-    iconName: "Heart",
-  },
-  {
-    value: "4.98★",
-    label: "Client Reverence",
-    desc: "Trusted by discerning Abuja & diaspora families for melanin tonal fidelity and discretion.",
-    iconName: "Sparkles",
   },
 ];
 
@@ -252,10 +214,8 @@ export function SiteContentEditor() {
         if (Array.isArray(data.content.site_testimonials)) setTestimonials(data.content.site_testimonials);
         if (Array.isArray(data.content.site_stories)) setStories(data.content.site_stories);
         if (Array.isArray(data.content.site_faqs)) setFaqs(data.content.site_faqs);
-        if (Array.isArray(data.content.about_stats) && data.content.about_stats.length > 0) {
+        if (Array.isArray(data.content.about_stats)) {
           setStats(data.content.about_stats);
-        } else {
-          setStats(DEFAULT_TRUST_STATS);
         }
         if (Array.isArray(data.content.camera_perspectives)) setPerspectives(data.content.camera_perspectives);
       }
@@ -410,7 +370,7 @@ export function SiteContentEditor() {
                     {CONTENT_SCHEMA.filter((f) => f.section === sec).map((field) => {
                       const isSaving = savingKeys[field.key];
                       const isSaved = savedKeys[field.key];
-                      const currentVal = contentValues[field.key] ?? field.defaultValue;
+                      const currentVal = contentValues[field.key] ?? "";
 
                       return (
                         <div
@@ -459,7 +419,7 @@ export function SiteContentEditor() {
 
                             <button
                               type="button"
-                              onClick={() => saveItem(field.key, contentValues[field.key] ?? field.defaultValue)}
+                              onClick={() => saveItem(field.key, contentValues[field.key] ?? "")}
                               disabled={isSaving}
                               className={`px-4 py-2 rounded-xl text-xs font-body font-semibold transition-all shrink-0 flex items-center gap-1.5 ${
                                 isSaved

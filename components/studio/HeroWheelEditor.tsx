@@ -46,20 +46,6 @@ interface HeroWheelEditorProps {
   compactHeader?: boolean;
 }
 
-const DEFAULT_SESSION_OPTIONS: SessionOption[] = [
-  { slug: "wedding", title: "Weddings & Ceremonies" },
-  { slug: "official-portrait", title: "Executive & Official Portraits" },
-  { slug: "event", title: "Event Coverage" },
-  { slug: "toddler", title: "Toddler & Children" },
-  { slug: "maternity", title: "Maternity & Motherhood" },
-  { slug: "motherhood-bundle", title: "Motherhood Bundle (Maternity + Newborn)" },
-  { slug: "family", title: "Family Portraits" },
-  { slug: "newborn", title: "Newborn Portraits" },
-  { slug: "couple", title: "Couple & Engagement" },
-  { slug: "individual-portrait", title: "Individual Portraits" },
-  { slug: "not-sure", title: "Bespoke Consultation" },
-];
-
 function CardImageUploadInput({
   value,
   onChange,
@@ -131,7 +117,7 @@ export function HeroWheelEditor({
   onSaved,
 }: HeroWheelEditorProps) {
   const [cards, setCards] = useState<HeroWheelCardItem[]>(initialCards || []);
-  const [sessions, setSessions] = useState<SessionOption[]>(DEFAULT_SESSION_OPTIONS);
+  const [sessions, setSessions] = useState<SessionOption[]>([]);
   const [portfolioPhotos, setPortfolioPhotos] = useState<PortfolioPhotoOption[]>(
     initialPortfolioPhotos || []
   );
@@ -248,14 +234,14 @@ export function HeroWheelEditor({
   }
 
   function addCard() {
-    const firstSlug = sessions[0]?.slug || "wedding";
+    const firstSlug = sessions[0]?.slug || "";
     const newCard: HeroWheelCardItem = {
       id: `card-${Date.now()}`,
       category: "COLLECTION",
       label: "New Collection",
-      subtitle: "Unhurried bespoke session in Abuja",
-      image: "/images/client/hero/weddings_1_card.webp",
-      href: `/sessions/${firstSlug}`,
+      subtitle: "",
+      image: portfolioPhotos[0]?.src || cards[0]?.image || "",
+      href: firstSlug ? `/sessions/${firstSlug}` : "/sessions",
     };
     setCards((prev) => [...prev, newCard]);
     setDirty(true);

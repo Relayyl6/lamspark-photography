@@ -30,30 +30,18 @@ function sanitizeWheelCards(raw: any): WheelCard[] {
     .filter((c): c is Record<string, any> => Boolean(c && typeof c === "object"))
     .map((c, idx) => ({
       id: String(c.id || `card-${idx}`),
-      category: String(c.category || "COLLECTION"),
+      category: String(c.category || ""),
       label: String(c.label || ""),
       subtitle: String(c.subtitle || ""),
-      image: String(c.image || "/images/client/hero/weddings_1_card.webp"),
+      image: String(c.image || ""),
       href: String(c.href || "/sessions"),
     }));
 }
 
-const CARD_SESSION_SLUG: Record<string, string> = {
-  weddings: "wedding",
-  traditional: "wedding",
-  events: "event",
-  executive: "official-portrait",
-  lifestyle: "toddler",
-  legacy: "family",
-  atelier: "maternity",
-};
-
 function resolveSessionHref(card?: WheelCard | null): string {
   if (!card) return "/sessions";
   const raw = (card.href || "").trim();
-  if (raw) return raw;
-  const slug = CARD_SESSION_SLUG[card.id];
-  return slug ? `/sessions/${slug}` : "/sessions";
+  return raw || "/sessions";
 }
 
 const CARD_PLACEHOLDERS: Record<string, string> = {
@@ -127,11 +115,13 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
   const [rotationAngle, setRotationAngle] = useState(0); // rendering only
   const [cards, setCards] = useState<WheelCard[]>(() => sanitizeWheelCards(initialCards));
   const [loading, setLoading] = useState(() => sanitizeWheelCards(initialCards).length === 0);
-  const [heroCopy, setHeroCopy] = useState(initialCopy || {
-    kicker: "I CAPTURE · YOU REMEMBER",
-    headline: "REAL MOMENTS. BEAUTIFUL MEMORIES",
-    subtitle: "I capture real emotions and raw moments that tell your story in the most authentic and timeless way.",
-  });
+  const [heroCopy, setHeroCopy] = useState(
+    initialCopy || {
+      kicker: "",
+      headline: "",
+      subtitle: "",
+    }
+  );
   const angleRef = useRef(0);
   const targetRef = useRef(0);
   const velocityRef = useRef(0);
@@ -171,9 +161,9 @@ export function HeroOverhaulSection({ initialCards = null, initialCopy = null }:
             setCards(validCards);
           }
           setHeroCopy({
-            kicker: data.content.hero_kicker || "I CAPTURE · YOU REMEMBER",
-            headline: data.content.hero_headline || "REAL MOMENTS. BEAUTIFUL MEMORIES",
-            subtitle: data.content.hero_subtitle || "I capture real emotions and raw moments that tell your story in the most authentic and timeless way.",
+            kicker: typeof data.content.hero_kicker === "string" ? data.content.hero_kicker : "",
+            headline: typeof data.content.hero_headline === "string" ? data.content.hero_headline : "",
+            subtitle: typeof data.content.hero_subtitle === "string" ? data.content.hero_subtitle : "",
           });
         }
       })
