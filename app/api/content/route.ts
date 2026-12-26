@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
+import { httpStatusForDbError, queryIgnoreMissingTable } from "@/lib/db-utils";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -14,20 +15,22 @@ export async function GET(req: NextRequest) {
 
     if (requestedKey) {
       // Query specific key from settings first
-      const settingsRow = await sql.query(
+      const settingsRow = await queryIgnoreMissingTable(
+        sql,
         `SELECT key, value, updated_at FROM settings WHERE key = $1 LIMIT 1`,
         [requestedKey]
-      ).catch(() => []);
+      );
 
       if (settingsRow.length > 0) {
         return NextResponse.json({ success: true, key: requestedKey, value: settingsRow[0].value });
       }
 
       // Fallback to site_content
-      const contentRow = await sql.query(
+      const contentRow = await queryIgnoreMissingTable(
+        sql,
         `SELECT key, value, updated_at FROM site_content WHERE key = $1 LIMIT 1`,
         [requestedKey]
-      ).catch(() => []);
+      );
 
       if (contentRow.length > 0) {
         return NextResponse.json({ success: true, key: requestedKey, value: contentRow[0].value });
@@ -37,8 +40,10 @@ export async function GET(req: NextRequest) {
     }
 
     // Return all keys
-    const settingsRows = await sql.query(`SELECT key, value FROM settings ORDER BY key`).catch(() => []);
-    const contentRows = await sql.query(`SELECT key, value FROM site_content ORDER BY key`).catch(() => []);
+    const [settingsRows, contentRows] = await Promise.all([
+      queryIgnoreMissingTable(sql, `SELECT key, value FROM settings ORDER BY key`),
+      queryIgnoreMissingTable(sql, `SELECT key, value FROM site_content ORDER BY key`),
+    ]);
 
     const content: Record<string, any> = {};
     for (const row of contentRows) {
@@ -54,6 +59,6 @@ export async function GET(req: NextRequest) {
     );
   } catch (err: any) {
     console.error("[public content GET]", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: err.message }, { status: httpStatusForDbError(err) });
   }
 }

@@ -7,6 +7,7 @@ import { Footer } from "@/components/Footer";
 import { TestimonialCard } from "@/components/TestimonialCard";
 import { neon } from "@neondatabase/serverless";
 import { buildPageMetadata } from "@/lib/metadata";
+import { queryIgnoreMissingTable } from "@/lib/db-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -29,9 +30,10 @@ export default async function LoveNotesPage() {
 
   try {
     const sql = neon(process.env.DATABASE_URL!);
-    const settingsRow = await sql.query(
+    const settingsRow = await queryIgnoreMissingTable(
+      sql,
       `SELECT value FROM settings WHERE key = 'site_testimonials' LIMIT 1`
-    ).catch(() => []);
+    );
 
     if (settingsRow.length > 0 && Array.isArray(settingsRow[0].value) && settingsRow[0].value.length > 0) {
       testimonials = settingsRow[0].value.map((t: any) => ({
@@ -41,9 +43,10 @@ export default async function LoveNotesPage() {
         location: t.roleOrLocation || "Abuja, Nigeria",
       }));
     } else {
-      const tableRows = await sql.query(
+      const tableRows = await queryIgnoreMissingTable(
+        sql,
         `SELECT id, first_name, session_type, quote, context FROM testimonial WHERE active = true ORDER BY created_at DESC`
-      ).catch(() => []);
+      );
 
       if (tableRows.length > 0) {
         testimonials = tableRows.map((t: any) => ({

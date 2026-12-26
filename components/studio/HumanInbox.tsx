@@ -179,9 +179,17 @@ export function HumanInbox() {
   useEffect(() => {
     loadInbox();
     const poll = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       loadInbox(true);
-    }, 5000);
-    return () => clearInterval(poll);
+    }, 15000);
+    const onVisible = () => {
+      if (!document.hidden) loadInbox(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 
   // Poll WhatsApp status if connecting

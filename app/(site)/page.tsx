@@ -9,6 +9,7 @@ import { EditorialTestimonialSection } from "@/components/EditorialTestimonialSe
 import { LiveCalendarSection } from "@/components/LiveCalendarSection";
 import type { EditorialTestimonial } from "@/lib/testimonials-data";
 import { neon } from "@neondatabase/serverless";
+import { queryIgnoreMissingTable } from "@/lib/db-utils";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -49,12 +50,16 @@ async function getHomeData() {
       "site_testimonials",
     ];
     const [settingsRows, siteContentRows] = await Promise.all([
-      sql
-        .query(`SELECT key, value FROM settings WHERE key = ANY($1::text[])`, [keys])
-        .catch(() => []),
-      sql
-        .query(`SELECT key, value FROM site_content WHERE key = ANY($1::text[])`, [keys])
-        .catch(() => []),
+      queryIgnoreMissingTable(
+        sql,
+        `SELECT key, value FROM settings WHERE key = ANY($1::text[])`,
+        [keys]
+      ),
+      queryIgnoreMissingTable(
+        sql,
+        `SELECT key, value FROM site_content WHERE key = ANY($1::text[])`,
+        [keys]
+      ),
     ]);
 
     const map: Record<string, any> = {};

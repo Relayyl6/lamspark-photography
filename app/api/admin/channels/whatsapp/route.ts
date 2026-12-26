@@ -1,51 +1,18 @@
-import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import {
   getWhatsAppStatusAsync,
   initWhatsApp,
   disconnectWhatsApp,
+  drainOutboundWhatsAppQueue,
 } from "@/lib/integrations/whatsapp/baileys";
+import {
+  getWhatsAppWorkerUrl,
+  buildRelayHeaders,
+  verifyRelaySignature,
+} from "@/lib/integrations/whatsapp/relay";
 
 export const dynamic = "force-dynamic";
-
-const DEFAULT_WORKER_URL = "https://lamspark-photography.onrender.com";
-
-function getRelaySecret(): string {
-  return (
-    process.env.WHATSAPP_WORKER_SECRET ||
-    process.env.STUDIO_AUTH_SECRET ||
-    process.env.DATABASE_URL ||
-    ""
-  ).trim();
-}
-
-function buildRelayHeaders(method: string): Record<string, string> {
-  const ts = String(Date.now());
-  const secret = getRelaySecret();
-  const sig = secret
-    ? crypto.createHmac("sha256", secret).update(`${ts}:${method}`).digest("hex")
-    : "";
-  return {
-    "x-lamsparks-proxied": "1",
-    "x-lamsparks-relay-ts": ts,
-    "x-lamsparks-relay-sig": sig,
-  };
-}
-
-function verifyRelaySignature(req: NextRequest): boolean {
-  const ts = req.headers.get("x-lamsparks-relay-ts") || "";
-  const sig = req.headers.get("x-lamsparks-relay-sig") || "";
-  const secret = getRelaySecret();
-  if (!ts || !sig || !secret) return false;
-  const age = Math.abs(Date.now() - Number(ts));
-  if (!Number.isFinite(age) || age > 120_000) return false;
-  const expected = crypto
-    .createHmac("sha256", secret)
-    .update(`${ts}:${req.method}`)
-    .digest("hex");
-  return sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
-}
 
 async function authorizeRequest(req: NextRequest): Promise<boolean> {
   const admin = await requireAdmin();
@@ -54,13 +21,7 @@ async function authorizeRequest(req: NextRequest): Promise<boolean> {
 }
 
 async function proxyToPersistentWorker(req: NextRequest, bodyText?: string) {
-  const workerBase = (
-    process.env.WHATSAPP_WORKER_URL ||
-    process.env.RENDER_EXTERNAL_URL ||
-    DEFAULT_WORKER_URL
-  )
-    .trim()
-    .replace(/\/$/, "");
+  const workerBase = getWhatsAppWorkerUrl();
 
   const targetUrl = `${workerBase}/api/admin/channels/whatsapp`;
   const controller = new AbortController();
@@ -175,6 +136,12 @@ export async function POST(req: NextRequest) {
         forceRefresh: true,
       });
       return NextResponse.json({ success: true, status });
+    }
+
+    if (action === "drain_queue") {
+      await getWhatsAppStatusAsync();
+      const sentCount = await drainOutboundWhatsAppQueue();
+      return NextResponse.json({ success: true, sentCount });
     }
 
     if (action === "disconnect") {

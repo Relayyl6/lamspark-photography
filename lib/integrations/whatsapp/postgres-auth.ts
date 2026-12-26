@@ -5,8 +5,11 @@ import type {
   SignalDataTypeMap,
 } from "@whiskeysockets/baileys";
 import { initAuthCreds, BufferJSON, proto } from "@whiskeysockets/baileys";
+import { queryIgnoreMissingTable } from "@/lib/db-utils";
 
 const BATCH_SIZE = 200;
+const REGISTERED_CREDS_DEBOUNCE_MS = 5000;
+let whatsappTableEnsured = false;
 
 export async function usePostgresAuthState(): Promise<{
   state: AuthenticationState;
@@ -16,19 +19,24 @@ export async function usePostgresAuthState(): Promise<{
 }> {
   const sql = neon(process.env.DATABASE_URL!);
 
-  // Ensure auth session storage table exists in Neon Lakebase Postgres
-  await sql.query(`
-    CREATE TABLE IF NOT EXISTS whatsapp_auth_session (
-      id TEXT PRIMARY KEY,
-      data JSONB NOT NULL,
-      updated_at TIMESTAMPTZ DEFAULT NOW()
-    )
-  `);
+  // Ensure auth session storage table exists once per process instead of running DDL on every load.
+  if (!whatsappTableEnsured) {
+    await sql.query(`
+      CREATE TABLE IF NOT EXISTS whatsapp_auth_session (
+        id TEXT PRIMARY KEY,
+        data JSONB NOT NULL,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    whatsappTableEnsured = true;
+  }
 
-  // 1. Load or initialize credentials
-  const credsRow = await sql
-    .query(`SELECT data FROM whatsapp_auth_session WHERE id = $1 LIMIT 1`, ["creds"])
-    .catch(() => []);
+  // 1. Load or initialize credentials (do not mask DB outage/quota errors)
+  const credsRow = await queryIgnoreMissingTable(
+    sql,
+    `SELECT data FROM whatsapp_auth_session WHERE id = $1 LIMIT 1`,
+    ["creds"]
+  );
 
   let creds: AuthenticationCreds;
   if (credsRow.length > 0 && credsRow[0].data) {
@@ -41,13 +49,13 @@ export async function usePostgresAuthState(): Promise<{
     creds = initAuthCreds();
   }
 
-  // Serialized creds write queue prevents concurrent out-of-order overwrites during pairing & 515 restart
+  // Serialized creds write queue with coalescing debounce once registered to avoid waking Neon on minor creds bursts
   let writeChain: Promise<void> = Promise.resolve();
+  let debounceTimer: NodeJS.Timeout | null = null;
+  let dirtyPending = false;
 
-  const saveCreds = (partialUpdate?: Partial<AuthenticationCreds>) => {
-    if (partialUpdate && typeof partialUpdate === "object") {
-      Object.assign(creds, partialUpdate);
-    }
+  const enqueueCredsWrite = () => {
+    dirtyPending = false;
     const snapshot = JSON.stringify(JSON.parse(JSON.stringify(creds, BufferJSON.replacer)));
     writeChain = writeChain
       .then(async () => {
@@ -64,11 +72,47 @@ export async function usePostgresAuthState(): Promise<{
     return writeChain;
   };
 
-  const flushCreds = () => writeChain;
+  const saveCreds = (partialUpdate?: Partial<AuthenticationCreds>) => {
+    if (partialUpdate && typeof partialUpdate === "object") {
+      Object.assign(creds, partialUpdate);
+    }
+
+    // During pairing or explicit registration updates, persist immediately
+    if (!creds.registered || partialUpdate?.registered) {
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      return enqueueCredsWrite();
+    }
+
+    // Once registered, coalesce rapid creds.update ticks into one batched write
+    dirtyPending = true;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      if (dirtyPending) void enqueueCredsWrite();
+    }, REGISTERED_CREDS_DEBOUNCE_MS);
+    return writeChain;
+  };
+
+  const flushCreds = () => {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    if (dirtyPending) return enqueueCredsWrite();
+    return writeChain;
+  };
 
   // 3. Clear auth keys (Used when unlinking device or resetting stale half-paired session)
   const clearAuth = async () => {
     try {
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      dirtyPending = false;
       await writeChain.catch(() => {});
       await sql.query(`DELETE FROM whatsapp_auth_session`);
       creds = initAuthCreds();

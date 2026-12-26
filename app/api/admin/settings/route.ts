@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
 import { getServerStudioConfig } from "@/lib/studio-config-server";
+import { httpStatusForDbError, queryIgnoreMissingTable } from "@/lib/db-utils";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -14,9 +15,10 @@ export async function GET() {
 
   try {
     // Read optional DB overrides for meta credentials
-    const rows = await sql.query(
+    const rows = await queryIgnoreMissingTable(
+      sql,
       `SELECT value FROM site_content WHERE key = 'meta_api_credentials' LIMIT 1`
-    ).catch(() => []);
+    );
 
     const dbMeta = rows[0]?.value || {};
 
@@ -54,7 +56,7 @@ export async function GET() {
     );
   } catch (err: any) {
     console.error("[settings GET]", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: err.message }, { status: httpStatusForDbError(err) });
   }
 }
 

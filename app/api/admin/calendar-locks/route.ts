@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
+import { httpStatusForDbError, queryIgnoreMissingTable } from "@/lib/db-utils";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -19,9 +20,10 @@ function normalizeDate(d: string) {
 
 export async function GET() {
   try {
-    const rows = await sql.query(
+    const rows = await queryIgnoreMissingTable(
+      sql,
       `SELECT value FROM settings WHERE key = 'studio_calendar_locks'`
-    ).catch(() => []);
+    );
 
     let data = {
       lockedSlots: [],
@@ -42,7 +44,7 @@ export async function GET() {
       }
     );
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: err.message }, { status: httpStatusForDbError(err) });
   }
 }
 
@@ -56,9 +58,10 @@ export async function POST(req: NextRequest) {
     }
 
     // Retrieve current settings
-    const rows = await sql.query(
+    const rows = await queryIgnoreMissingTable(
+      sql,
       `SELECT value FROM settings WHERE key = 'studio_calendar_locks'`
-    ).catch(() => []);
+    );
 
     let currentLocks: {
       lockedSlots: Array<{ date: string; timeSlot: string; reason?: string; lockedAt?: string }>;

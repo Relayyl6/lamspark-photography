@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
 import { handleInboundMessage, evaluateInboxEligibility } from "@/lib/ai/studio-assistant";
 import { sendWhatsAppMessage } from "@/lib/integrations/whatsapp/baileys";
+import { triggerRemoteWhatsAppDrain } from "@/lib/integrations/whatsapp/relay";
 import { sendInstagramMessage } from "@/lib/integrations/instagram/client";
 
 export const dynamic = "force-dynamic";
@@ -320,14 +321,15 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // If running on Vercel serverless without local Baileys socket, queue for Render persistent worker
+      // If running on Vercel serverless without local Baileys socket, queue and nudge Render worker on demand
       if (!dispatched && process.env.VERCEL && inserted[0]?.id) {
         await sql.query(
           `UPDATE message SET status = 'queued', updated_at = NOW() WHERE id = $1`,
           [inserted[0].id]
         );
         inserted[0].status = "queued";
-        console.log(`[Vercel->Render Relay] Queued WhatsApp reply ${inserted[0].id} in Neon DB for persistent Baileys worker`);
+        void triggerRemoteWhatsAppDrain();
+        console.log(`[Vercel->Render Relay] Queued WhatsApp reply ${inserted[0].id} and notified Render worker`);
       }
     }
 

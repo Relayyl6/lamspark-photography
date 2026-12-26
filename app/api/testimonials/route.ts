@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
+import { httpStatusForDbError, queryIgnoreMissingTable } from "@/lib/db-utils";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -10,9 +11,10 @@ const sql = neon(process.env.DATABASE_URL!, { fetchOptions: { cache: "no-store" 
 export async function GET() {
   try {
     // 1. Check settings for rich testimonials (only active)
-    const settingsRow = await sql
-      .query(`SELECT value FROM settings WHERE key = 'site_testimonials' LIMIT 1`)
-      .catch(() => []);
+    const settingsRow = await queryIgnoreMissingTable(
+      sql,
+      `SELECT value FROM settings WHERE key = 'site_testimonials' LIMIT 1`
+    );
 
     if (
       settingsRow.length > 0 &&
@@ -33,11 +35,10 @@ export async function GET() {
     }
 
     // 2. Fallback to testimonial table
-    const tableRows = await sql
-      .query(
-        `SELECT id, first_name, session_type, quote, context, active FROM testimonial WHERE active = true ORDER BY created_at DESC`
-      )
-      .catch(() => []);
+    const tableRows = await queryIgnoreMissingTable(
+      sql,
+      `SELECT id, first_name, session_type, quote, context, active FROM testimonial WHERE active = true ORDER BY created_at DESC`
+    );
 
     const mapped = tableRows.map((t: any, idx: number) => ({
       id: t.id,
@@ -60,7 +61,7 @@ export async function GET() {
     );
   } catch (err: any) {
     console.error("[testimonials GET]", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: err.message }, { status: httpStatusForDbError(err) });
   }
 }
 

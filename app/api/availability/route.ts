@@ -6,6 +6,7 @@ import {
   HOLD_DURATION_MS,
 } from "@/lib/booking-hold";
 import { getServerStudioConfig } from "@/lib/studio-config-server";
+import { httpStatusForDbError, queryIgnoreMissingTable } from "@/lib/db-utils";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -61,7 +62,7 @@ export async function GET(req: NextRequest) {
       [startDate, endDate]
     ).catch(async (err: any) => {
       console.error("[Availability Query Error]", err);
-      // Fallback query if payment or specific join fails
+      // Fallback query if payment or specific join schema differs; propagate DB/quota errors.
       return sql.query(
         `SELECT 
           b.id,
@@ -82,13 +83,13 @@ export async function GET(req: NextRequest) {
            AND b.shoot_start <= ($2::timestamptz + INTERVAL '1 day')
          ORDER BY b.shoot_start ASC`,
         [startDate, endDate]
-      ).catch(() => []);
+      );
     });
 
     // 2. Fetch studio calendar locks + DB studio_config (bookableSlots & categories)
     const [lockRows, cfg] = await Promise.all([
-      sql.query(`SELECT value FROM settings WHERE key = 'studio_calendar_locks'`).catch(() => []),
-      getServerStudioConfig(sql).catch(() => null),
+      queryIgnoreMissingTable(sql, `SELECT value FROM settings WHERE key = 'studio_calendar_locks'`),
+      getServerStudioConfig(sql),
     ]);
 
     let calendarLocks: {
@@ -172,8 +173,8 @@ export async function GET(req: NextRequest) {
   } catch (err: any) {
     console.error("[Availability API Error]", err);
     return NextResponse.json(
-      { success: false, error: "Failed to retrieve calendar availability" },
-      { status: 500 }
+      { success: false, error: err?.message || "Failed to retrieve calendar availability" },
+      { status: httpStatusForDbError(err) }
     );
   }
 }

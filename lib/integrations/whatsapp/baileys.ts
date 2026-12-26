@@ -551,7 +551,7 @@ export async function initWhatsApp(
         });
         stateRef.isInitializing = false;
         finishFirstPromptWait();
-        startOutboundQueueWorker();
+        void drainOutboundWhatsAppQueue().catch(() => {});
       }
     });
 
@@ -1002,52 +1002,56 @@ export async function initWhatsApp(
   }
 }
 
-let outboundQueueTimer: NodeJS.Timeout | null = null;
 let isDrainingOutboundQueue = false;
 
-function startOutboundQueueWorker() {
-  if (process.env.VERCEL || outboundQueueTimer) return;
-  outboundQueueTimer = setInterval(async () => {
-    const stateRef = g.__lamsparks_baileys!;
-    if (isDrainingOutboundQueue || !stateRef.sock || stateRef.status.state !== "connected") return;
+/**
+ * Drains queued outbound WhatsApp replies on demand (on socket connect or when nudged by Vercel relay)
+ * rather than polling Neon every 3 seconds, which keeps Neon compute awake 24/7.
+ */
+export async function drainOutboundWhatsAppQueue(): Promise<number> {
+  if (process.env.VERCEL) return 0;
+  const stateRef = g.__lamsparks_baileys!;
+  if (isDrainingOutboundQueue || !stateRef.sock || stateRef.status.state !== "connected") return 0;
 
-    isDrainingOutboundQueue = true;
-    try {
-      const sql = neon(process.env.DATABASE_URL!);
-      const queued = await sql.query(
-        `SELECT m.id, m.body, c.whatsapp_e164
-         FROM message m
-         JOIN conversation conv ON conv.id = m.conversation_id
-         JOIN client c ON c.id = conv.client_id
-         WHERE m.direction = 'outbound'
-           AND m.status = 'queued'
-           AND conv.channel = 'whatsapp'
-           AND c.whatsapp_e164 IS NOT NULL
-         ORDER BY m.created_at ASC
-         LIMIT 10`
-      );
+  isDrainingOutboundQueue = true;
+  let sentCount = 0;
+  try {
+    const sql = neon(process.env.DATABASE_URL!);
+    const queued = await sql.query(
+      `SELECT m.id, m.body, c.whatsapp_e164
+       FROM message m
+       JOIN conversation conv ON conv.id = m.conversation_id
+       JOIN client c ON c.id = conv.client_id
+       WHERE m.direction = 'outbound'
+         AND m.status = 'queued'
+         AND conv.channel = 'whatsapp'
+         AND c.whatsapp_e164 IS NOT NULL
+       ORDER BY m.created_at ASC
+       LIMIT 10`
+    );
 
-      for (const row of queued) {
-        try {
-          const cleanNumber = String(row.whatsapp_e164).replace(/[^0-9]/g, "");
-          if (!cleanNumber) continue;
-          const jid = `${cleanNumber}@s.whatsapp.net`;
-          const sentMsg = await stateRef.sock.sendMessage(jid, { text: String(row.body).trim() });
-          trackSentMessage(sentMsg);
-          await sql.query(
-            `UPDATE message SET status = 'sent', updated_at = NOW() WHERE id = $1`,
-            [row.id]
-          );
-        } catch (sendErr) {
-          console.error(`[Baileys Queue Worker] Failed sending message ${row.id}:`, sendErr);
-        }
+    for (const row of queued) {
+      try {
+        const cleanNumber = String(row.whatsapp_e164).replace(/[^0-9]/g, "");
+        if (!cleanNumber) continue;
+        const jid = `${cleanNumber}@s.whatsapp.net`;
+        const sentMsg = await stateRef.sock.sendMessage(jid, { text: String(row.body).trim() });
+        trackSentMessage(sentMsg);
+        await sql.query(
+          `UPDATE message SET status = 'sent', updated_at = NOW() WHERE id = $1`,
+          [row.id]
+        );
+        sentCount++;
+      } catch (sendErr) {
+        console.error(`[Baileys Queue Worker] Failed sending message ${row.id}:`, sendErr);
       }
-    } catch (err) {
-      console.warn("[Baileys Queue Worker Warning]", err);
-    } finally {
-      isDrainingOutboundQueue = false;
     }
-  }, 3000);
+  } catch (err) {
+    console.warn("[Baileys Queue Worker Warning]", err);
+  } finally {
+    isDrainingOutboundQueue = false;
+  }
+  return sentCount;
 }
 
 export async function sendWhatsAppMessage(recipientPhone: string, text: string): Promise<boolean> {

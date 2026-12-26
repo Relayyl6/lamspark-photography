@@ -46,16 +46,20 @@ if (!g.__lamsparks_instagram) {
 }
 
 const IG_SESSION_ROW_ID = "default";
+let igTableEnsured = false;
 
 async function getSqlAndEnsureTable() {
   const sql = neon(process.env.DATABASE_URL!);
-  await sql.query(`
-    CREATE TABLE IF NOT EXISTS instagram_auth_session (
-      id TEXT PRIMARY KEY,
-      data JSONB NOT NULL,
-      updated_at TIMESTAMPTZ DEFAULT NOW()
-    )
-  `);
+  if (!igTableEnsured) {
+    await sql.query(`
+      CREATE TABLE IF NOT EXISTS instagram_auth_session (
+        id TEXT PRIMARY KEY,
+        data JSONB NOT NULL,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    igTableEnsured = true;
+  }
   return sql;
 }
 
@@ -370,8 +374,8 @@ export async function syncInstagramInbox(): Promise<number> {
     const syncedAt = new Date().toISOString();
     stateRef.status.lastSyncAt = syncedAt;
 
-    // Persist latest cookie jar & sync timestamp back to Neon Postgres
-    if (stateRef.status.username) {
+    // Only persist updated cookies to Neon Postgres when new messages were ingested (avoids idle write wakeups)
+    if (newMessagesCount > 0 && stateRef.status.username) {
       const updatedCookies = await client.state.serializeCookieJar();
       await saveSessionToDb({
         username: stateRef.status.username,

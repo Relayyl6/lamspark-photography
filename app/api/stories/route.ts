@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
+import { httpStatusForDbError, queryIgnoreMissingTable } from "@/lib/db-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -8,9 +9,10 @@ const sql = neon(process.env.DATABASE_URL!);
 export async function GET(req: NextRequest) {
   try {
     // 1. Check settings for rich stories
-    const settingsRow = await sql.query(
+    const settingsRow = await queryIgnoreMissingTable(
+      sql,
       `SELECT value FROM settings WHERE key = 'site_stories' LIMIT 1`
-    ).catch(() => []);
+    );
 
     if (settingsRow.length > 0 && Array.isArray(settingsRow[0].value) && settingsRow[0].value.length > 0) {
       return NextResponse.json({
@@ -21,9 +23,10 @@ export async function GET(req: NextRequest) {
     }
 
     // 2. Fallback to story table
-    const tableRows = await sql.query(
+    const tableRows = await queryIgnoreMissingTable(
+      sql,
       `SELECT id, slug, title, session_type, client_name, body, featured_asset_id, published_at FROM story ORDER BY created_at DESC`
-    ).catch(() => []);
+    );
 
     const mapped = tableRows.map((s: any, idx: number) => ({
       id: s.id,
@@ -58,6 +61,6 @@ export async function GET(req: NextRequest) {
     });
   } catch (err: any) {
     console.error("[stories GET]", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: err.message }, { status: httpStatusForDbError(err) });
   }
 }

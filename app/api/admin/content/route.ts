@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { neon } from "@neondatabase/serverless";
+import { httpStatusForDbError, queryIgnoreMissingTable } from "@/lib/db-utils";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -13,8 +14,10 @@ export async function GET(req: NextRequest) {
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
-    const settingsRows = await sql.query(`SELECT key, value, updated_at FROM settings ORDER BY key`).catch(() => []);
-    const contentRows = await sql.query(`SELECT key, value, updated_at FROM site_content ORDER BY key`).catch(() => []);
+    const [settingsRows, contentRows] = await Promise.all([
+      queryIgnoreMissingTable(sql, `SELECT key, value, updated_at FROM settings ORDER BY key`),
+      queryIgnoreMissingTable(sql, `SELECT key, value, updated_at FROM site_content ORDER BY key`),
+    ]);
 
     const content: Record<string, any> = {};
     for (const row of contentRows) {
@@ -30,7 +33,7 @@ export async function GET(req: NextRequest) {
     );
   } catch (err: any) {
     console.error("[content GET]", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: err.message }, { status: httpStatusForDbError(err) });
   }
 }
 
